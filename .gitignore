@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# This json tells a reference to another project
+.claude/settings.local.json
