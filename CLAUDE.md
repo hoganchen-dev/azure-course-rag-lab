@@ -118,15 +118,25 @@ docs/         plan.md, progress.md, adr/
 
 ## Commands
 
-Fill these in as they become real:
+Run from the activated `.venv`. Every `make` target is a plain `python -m …` command (see `Makefile`)
+for machines without `make`.
 
 ```bash
-docker compose up -d          # PostgreSQL + pgvector, Azurite
+make install                  # dev tools + pre-commit hook
+make up                       # docker compose up -d: PostgreSQL + pgvector, Azurite (needs .env)
 make test                     # pytest
-make lint                     # ruff + mypy
-make eval                     # run evals/cases against the local stack
-make index                    # run the indexer graph once (manual entry point)
+make lint                     # ruff check + ruff format --check + mypy --strict
+make format                   # apply ruff fixes and formatting
+make down                     # stop the local stack
 ```
+
+Not yet real (M1+): `make eval` (run evals/cases against the local stack), `make index`
+(run the indexer graph once).
+
+Dev machine notes (Windows Application Control blocks unsigned binaries): pre-commit's gitleaks
+hook runs in Docker (Docker Desktop must be running to commit), and mypy is installed without its
+compiled extensions (`pip install --no-binary mypy mypy`). Native-extension dependencies may hit
+the same block. Check each new one locally.
 
 ## Git workflow
 
