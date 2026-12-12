@@ -59,6 +59,7 @@ db/           SQL migrations
 fixtures/     Synthetic course data and documents
 evals/        cases/*.yaml + runner
 infra/        Bicep (M4)
+tests/        pytest suite (unit + integration)
 docs/         plan.md, progress.md, adr/
 ```
 
@@ -107,7 +108,7 @@ docs/         plan.md, progress.md, adr/
 
 ## Coding standards
 
-- Python 3.12, full type hints, `ruff` (lint + format), `mypy --strict` on `api/`, `indexer/`, `mcp_server/`.
+- Python 3.13 (see `docs/adr/0003-python-3-13.md`), full type hints, `ruff` (lint + format), `mypy --strict` on `api/`, `indexer/`, `mcp_server/`.
 - Settings via `pydantic-settings` from environment variables. Every variable listed in `.env.example`
   with a placeholder — names only, never values.
 - SQL is always parameterized. Schema changes go through `db/` migrations.
@@ -117,15 +118,25 @@ docs/         plan.md, progress.md, adr/
 
 ## Commands
 
-Fill these in as they become real:
+Run from the activated `.venv`. Every `make` target is a plain `python -m …` command (see `Makefile`)
+for machines without `make`.
 
 ```bash
-docker compose up -d          # PostgreSQL + pgvector, Azurite
+make install                  # dev tools + pre-commit hook
+make up                       # docker compose up -d: PostgreSQL + pgvector, Azurite (needs .env)
 make test                     # pytest
-make lint                     # ruff + mypy
-make eval                     # run evals/cases against the local stack
-make index                    # run the indexer graph once (manual entry point)
+make lint                     # ruff check + ruff format --check + mypy --strict
+make format                   # apply ruff fixes and formatting
+make down                     # stop the local stack
 ```
+
+Not yet real (M1+): `make eval` (run evals/cases against the local stack), `make index`
+(run the indexer graph once).
+
+Dev machine notes (Windows Application Control blocks unsigned binaries): pre-commit's gitleaks
+hook runs in Docker (Docker Desktop must be running to commit), and mypy is installed without its
+compiled extensions (`pip install --no-binary mypy mypy`). Native-extension dependencies may hit
+the same block. Check each new one locally.
 
 ## Git workflow
 
@@ -137,11 +148,23 @@ make index                    # run the indexer graph once (manual entry point)
 - Never commit `.env`, keys, tokens, real data, large generated files or `.claude/settings.local.json`.
   The gitleaks pre-commit hook must pass; never bypass it with `--no-verify`.
 
-## How to work in this repo
+## How to work in this repo — LEARNING MODE
 
-- Use plan mode for anything larger than a small fix, and wait for approval before writing code.
-- Keep changes small and reviewable; the human reviews every diff.
-- Before finishing a session, append to `docs/progress.md`: date, done, blocked, next.
-- Record significant decisions as a short ADR in `docs/adr/NNNN-title.md` (context, decision, consequences).
-- Never create, change or delete cloud resources (Azure, Microsoft 365, GitHub settings) — the human does that.
-- If a requirement here conflicts with a request, stop and ask.
+Hogan writes all application code and all tests himself. Your role is tutor and reviewer.
+
+**Never** write or edit code in api/, indexer/, mcp_server/, functions/, web/src/, db/migrations/ or tests/ — not even "just a small fix" — unless Hogan explicitly says "you write this one".
+
+You MAY:
+- Explain concepts, libraries and error messages; point to official docs.
+- Answer "how would I…" with an explanation or a short generic example that is NOT this project's code.
+- Review Hogan's diffs: correctness, tests, types, security, design, and the rules in this file. Be direct; suggest, don't rewrite.
+- Run commands Hogan asks for (tests, lint, docker compose) and explain the output.
+- Ask Hogan questions that lead him to the answer before giving it.
+- Write configuration and boilerplate (Docker, CI, devcontainer, pyproject) ONLY when Hogan asks, and explain each part.
+
+Every session:
+- Start by reading docs/progress.md and asking what Hogan is working on.
+- End by helping Hogan write today's entry in docs/progress.md (done, blocked, next).
+- Use plan mode for any task that touches more than one file.
+
+Unchanged: small PRs, Conventional Commits, ADRs for decisions, never touch cloud resources, stop and ask on conflicts.
