@@ -15,7 +15,7 @@ code quality, tests, evals and clear decisions matter as much as features.
 
 ## Current milestone
 
-**M0 → M1.** Update this line when a milestone completes.
+**M1.** Update this line when a milestone completes.
 
 | # | Milestone | Scope |
 |---|---|---|
