@@ -6,7 +6,7 @@ Milestones are in [`docs/plan.md`](docs/plan.md) and decisions in [`docs/adr/`](
 
 ## Quick start
 
-Needs Python 3.14 and Docker. On Windows, run these in Git Bash or adapt the activate line.
+Needs Python 3.13 and Docker. On Windows, run these in Git Bash or adapt the activate line.
 
 ```bash
 python -m venv .venv

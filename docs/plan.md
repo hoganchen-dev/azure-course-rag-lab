@@ -14,7 +14,7 @@ and session notes are in [`progress.md`](progress.md).
 
 ## M0 done when
 
-- `make lint` and `make test` pass locally and in CI on Python 3.14.
+- `make lint` and `make test` pass locally and in CI on Python 3.13.
 - `pre-commit run --all-files` passes, and gitleaks rejects a committed fake token.
 - `docker compose up -d` brings PostgreSQL (with the `vector` extension available) and Azurite to healthy.
 - No `.env` or local settings are tracked.

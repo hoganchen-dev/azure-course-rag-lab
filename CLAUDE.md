@@ -108,7 +108,7 @@ docs/         plan.md, progress.md, adr/
 
 ## Coding standards
 
-- Python 3.14 (see `docs/adr/0002-python-3-14.md`), full type hints, `ruff` (lint + format), `mypy --strict` on `api/`, `indexer/`, `mcp_server/`.
+- Python 3.13 (see `docs/adr/0003-python-3-13.md`), full type hints, `ruff` (lint + format), `mypy --strict` on `api/`, `indexer/`, `mcp_server/`.
 - Settings via `pydantic-settings` from environment variables. Every variable listed in `.env.example`
   with a placeholder — names only, never values.
 - SQL is always parameterized. Schema changes go through `db/` migrations.
