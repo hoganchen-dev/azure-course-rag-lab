@@ -60,7 +60,10 @@ Constraints and facts:
   - removing chunks when a document becomes inactive (already required by the inventory rules)
     keeps the filter from discarding much;
   - pgvector's iterative index scans (`hnsw.iterative_scan`) keep searching until enough rows pass
-    the filter;
+    the filter. The default differs by version: 0.8 shipped `off`, while the local 1.0.0 image reports
+    `strict_order` (`pg_settings.source = default`). The image tag is not pinned to a pgvector
+    version, and Azure PostgreSQL Flexible Server may run a different one, so retrieval sets
+    `hnsw.iterative_scan` explicitly for its transaction rather than relying on the server default;
   - a partial index or exact search remain options if those are not enough.
 
   M1 adds a test: when the nearest chunks are inactive, retrieval still returns *k* active chunks.
