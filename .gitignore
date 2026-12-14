@@ -224,3 +224,9 @@ __marimo__/
 
 # This json tells a reference to another project
 .claude/settings.local.json
+
+# Editor settings live in .devcontainer/devcontainer.json instead
+.vscode/
+
+# SQLTools scratch query files (may contain query results or record IDs)
+*.session.sql

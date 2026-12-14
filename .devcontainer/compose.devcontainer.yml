@@ -1,0 +1,35 @@
+# Dev-container overlay, merged on top of ../docker-compose.yml by devcontainer.json.
+#
+# Relative paths here resolve from the PROJECT directory, which is the directory
+# of the first compose file (the repo root), not from .devcontainer/.
+
+services:
+  dev:
+    image: mcr.microsoft.com/devcontainers/python:3.13
+    # Keep the container alive; VS Code attaches to it.
+    command: sleep infinity
+    volumes:
+      - .:/workspaces/azure-course-rag-lab:cached
+      # Lab 01 is a read-only reference (CLAUDE.md). :ro makes that enforced, not just a rule.
+      - ${LAB01_PATH:?set LAB01_PATH in .env}:/workspaces/lab01:ro
+      # Claude Code login and settings survive "Rebuild Container".
+      # Note: `docker compose down -v` deletes this volume, which logs you out.
+      - claude-config:/home/vscode/.claude
+    env_file: .env
+    environment:
+      # Inside the Compose network, services are reached by name.
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      CLAUDE_CONFIG_DIR: /home/vscode/.claude
+      # Azurite's well-known development account. The key is public and documented by
+      # Microsoft; it only works against the local emulator. Allow-listed in .gitleaks.toml.
+      AZURE_STORAGE_CONNECTION_STRING: >-
+        DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;
+    depends_on:
+      db:
+        condition: service_healthy
+      azurite:
+        condition: service_healthy
+
+volumes:
+  claude-config:

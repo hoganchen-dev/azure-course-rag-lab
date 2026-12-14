@@ -44,3 +44,25 @@ jobs:
 
       - name: Pytest
         run: python -m pytest
+
+  gitleaks:
+    name: gitleaks (full history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, so every commit ever pushed is scanned, not just this PR's.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Pinned image; keep the tag in step with the gitleaks rev in .pre-commit-config.yaml.
+      # --user matches the runner's uid, otherwise git in the container refuses the
+      # checkout as "dubious ownership" and nothing gets scanned.
+      - name: Scan git history
+        run: >
+          docker run --rm
+          --user "$(id -u):$(id -g)"
+          -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.30.1
+          git /repo --config /repo/.gitleaks.toml --redact -v

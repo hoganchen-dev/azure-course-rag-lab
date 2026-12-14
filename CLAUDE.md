@@ -98,7 +98,8 @@ docs/         plan.md, progress.md, adr/
 
 ## Lab 01 reference
 
-`../AI Engineering Labs/Lab 01 - Knowledge Workspace` is a **read-only reference**. Never modify it.
+`/workspaces/lab01` (inside the dev container; mounted read-only from `LAB01_PATH` in `.env`) is a
+**read-only reference**. Never modify it.
 
 - Reuse its patterns: layered FastAPI (routes → services → adapters → repositories), `Depends()` wiring,
   the provider adapter, the TXT/PDF extractors, the test structure.
@@ -118,25 +119,19 @@ docs/         plan.md, progress.md, adr/
 
 ## Commands
 
-Run from the activated `.venv`. Every `make` target is a plain `python -m …` command (see `Makefile`)
-for machines without `make`.
+All development happens inside the dev container (`.devcontainer/`, see ADR 0005), including
+commits. Opening it starts PostgreSQL + pgvector (`db:5432`) and Azurite (`azurite:10000`) and
+installs the dev tools and the pre-commit hook. No host ports are published.
 
 ```bash
-make install                  # dev tools + pre-commit hook
-make up                       # docker compose up -d: PostgreSQL + pgvector, Azurite (needs .env)
 make test                     # pytest
 make lint                     # ruff check + ruff format --check + mypy --strict
 make format                   # apply ruff fixes and formatting
-make down                     # stop the local stack
+make install                  # re-install dev tools + pre-commit hook (postCreateCommand does this)
 ```
 
 Not yet real (M1+): `make eval` (run evals/cases against the local stack), `make index`
 (run the indexer graph once).
-
-Dev machine notes (Windows Application Control blocks unsigned binaries): pre-commit's gitleaks
-hook runs in Docker (Docker Desktop must be running to commit), and mypy is installed without its
-compiled extensions (`pip install --no-binary mypy mypy`). Native-extension dependencies may hit
-the same block. Check each new one locally.
 
 ## Git workflow
 
