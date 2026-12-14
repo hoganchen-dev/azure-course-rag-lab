@@ -2,9 +2,13 @@
 
 Newest entry first. Each entry: date, done, blocked, next.
 
-## 2026-12-14 — Dev container (committed, PR pending)
+## 2026-12-14 — Dev container (merged, #3)
 
 **Done**
+- PR #3 squash-merged (`2fecca4`). CI green; the gitleaks job scanned the full history; `docker ps`
+  on the host shows no published ports for db/azurite. All dev-container done-when checks passed.
+- ADR 0004 (embeddings) written: `text-embedding-3-small`, `vector(1536)`, HNSW cosine, per-chunk
+  provenance, fail-fast startup check, and the HNSW post-filtering risk with an M1 test.
 - Committed `72274e2` on `chore/dev-container`: Compose-based dev container (ADR 0005), Python
   3.13.18 + Node LTS, `.gitleaks.toml` allow-listing only the Azurite dev key, full-history gitleaks
   CI job. The M0 Application Control workarounds are gone.
@@ -27,11 +31,8 @@ Newest entry first. Each entry: date, done, blocked, next.
 - The M0 note about Azurite ports 10010–10012 is obsolete: no host ports are published now.
 
 **Next**
-- Push and open the PR. Check 6 (CI green, gitleaks "N commits scanned" with N > 0) and check 7
-  (`docker ps` on the host shows no published ports for db/azurite).
 - Consider a guard that proves the secret hook fires, e.g. a CI step that commits a probe token
   and expects a failure.
-- Write ADR 0004 (embeddings).
 - Plan the M1 units, then review them here.
 
 ## 2026-12-11 — M0 setup (merged)
