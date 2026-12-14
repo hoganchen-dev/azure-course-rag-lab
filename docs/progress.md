@@ -2,6 +2,38 @@
 
 Newest entry first. Each entry: date, done, blocked, next.
 
+## 2026-12-14 — Dev container (committed, PR pending)
+
+**Done**
+- Committed `72274e2` on `chore/dev-container`: Compose-based dev container (ADR 0005), Python
+  3.13.18 + Node LTS, `.gitleaks.toml` allow-listing only the Azurite dev key, full-history gitleaks
+  CI job. The M0 Application Control workarounds are gone.
+- Done-when checks passed in the container: lint + tests (8), SQLTools connects to `db`, Lab 01 is
+  read-only, a commit containing a fake `ghp_` token is rejected, Claude Code login survived a rebuild.
+- Found and fixed: the gitleaks hook **failed open**. Windows `safe.directory` entries copied from the
+  host gitconfig made git warn on stderr; gitleaks then skipped the scan and reported "no leaks found".
+  `postCreateCommand` now removes non-Linux entries. Lesson: test that a security control actually
+  fires; a green hook isn't proof. Also, `pre-commit run --all-files` skips untracked files.
+- Found and fixed: `postCreateCommand` exited 3 because the Windows-created `.git/hooks/pre-commit` was
+  root-owned on the bind mount. Reinstalled it from the container.
+- pgvector 1.0.0 is available but not created in `course_rag`; `CREATE EXTENSION` goes in the first
+  M1 migration.
+- Ignored SQLTools `*.session.sql` scratch files.
+
+**Blocked / notes**
+- Claude Code sessions from before the container live on the host's `~/.claude`, so they aren't
+  visible in the container.
+- The Windows gitconfig is no longer copied into the container (see ADR 0005).
+- The M0 note about Azurite ports 10010–10012 is obsolete: no host ports are published now.
+
+**Next**
+- Push and open the PR. Check 6 (CI green, gitleaks "N commits scanned" with N > 0) and check 7
+  (`docker ps` on the host shows no published ports for db/azurite).
+- Consider a guard that proves the secret hook fires, e.g. a CI step that commits a probe token
+  and expects a failure.
+- Write ADR 0004 (embeddings).
+- Plan the M1 units, then review them here.
+
 ## 2026-12-11 — M0 setup (merged)
 
 **Done**
