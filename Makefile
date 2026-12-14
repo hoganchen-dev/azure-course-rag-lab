@@ -1,16 +1,15 @@
-# Run from an activated virtual environment (.venv). Targets use `python -m`
-# so they behave the same locally and in CI.
+# Run inside the dev container (.devcontainer/). Targets use `python -m` so
+# they behave the same there and in CI. The dev container starts and stops
+# db and azurite itself, so there are no up/down targets.
 PYTHON ?= python
 
-.PHONY: help install lint format test up down
+.PHONY: help install lint format test
 
 help:
-	@echo "install  Install dev tools and the pre-commit hook"
+	@echo "install  Install dev tools and the pre-commit hook (postCreateCommand does this)"
 	@echo "lint     ruff check, ruff format --check, mypy"
 	@echo "format   Apply ruff fixes and formatting"
 	@echo "test     Run pytest"
-	@echo "up       Start PostgreSQL + pgvector and Azurite"
-	@echo "down     Stop the local stack"
 
 install:
 	$(PYTHON) -m pip install --upgrade pip
@@ -28,9 +27,3 @@ format:
 
 test:
 	$(PYTHON) -m pytest
-
-up:
-	docker compose up -d
-
-down:
-	docker compose down

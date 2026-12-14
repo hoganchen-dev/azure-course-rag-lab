@@ -1,0 +1,55 @@
+// Dev container: Python 3.13 toolchain in Linux, with PostgreSQL + pgvector and Azurite
+// as sibling services from ../docker-compose.yml. See docs/adr/0005-dev-container.md.
+{
+  "name": "course-rag-lab",
+  "dockerComposeFile": ["../docker-compose.yml", "compose.devcontainer.yml"],
+  "service": "dev",
+  "workspaceFolder": "/workspaces/azure-course-rag-lab",
+  // Closing VS Code stops db and azurite too.
+  "shutdownAction": "stopCompose",
+  "remoteUser": "vscode",
+
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "lts" }
+  },
+
+  // 1. The claude-config volume is created root-owned (the folder doesn't exist in the
+  //    image), so hand it to the vscode user. Move this into a Dockerfile if we add one.
+  // 2. Install make if the image lacks it.
+  // 3. Git safe.directory: drop entries that aren't absolute Linux paths (Windows paths copied
+  //    in from the host gitconfig make git warn on stderr, and gitleaks then skips the scan and
+  //    reports "no leaks found"), then trust this repo. Only edits the container's ~/.gitconfig.
+  // 4. Dev tools from pyproject.toml (pip >= 25.1 is needed for --group), then the git hook.
+  "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && (command -v make >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends make)) && (git config --global --get-all safe.directory | grep -v '^/' | while IFS= read -r d; do git config --global --fixed-value --unset-all safe.directory \"$d\"; done; git config --global --fixed-value --get safe.directory /workspaces/azure-course-rag-lab >/dev/null || git config --global --add safe.directory /workspaces/azure-course-rag-lab) && python -m pip install --upgrade pip && python -m pip install --group dev && pre-commit install",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "charliermarsh.ruff",
+        "ms-python.mypy-type-checker",
+        "mtxr.sqltools",
+        "mtxr.sqltools-driver-pg",
+        "anthropic.claude-code"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/usr/local/bin/python",
+        // Use the ruff and mypy installed from pyproject.toml, the same versions CI uses.
+        "ruff.importStrategy": "fromEnvironment",
+        "mypy-type-checker.importStrategy": "fromEnvironment",
+        "sqltools.connections": [
+          {
+            "name": "course_rag (local)",
+            "driver": "PostgreSQL",
+            "server": "db",
+            "port": 5432,
+            "database": "course_rag",
+            "username": "course_rag",
+            "askForPassword": true
+          }
+        ]
+      }
+    }
+  }
+}

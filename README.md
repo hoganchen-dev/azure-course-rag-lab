@@ -6,18 +6,34 @@ Milestones are in [`docs/plan.md`](docs/plan.md) and decisions in [`docs/adr/`](
 
 ## Quick start
 
-Needs Python 3.13 and Docker. On Windows, run these in Git Bash or adapt the activate line.
+Development runs in a VS Code dev container (Linux, Python 3.13). You need Docker Desktop, VS Code and
+the Dev Containers extension; nothing Python-related on the host. See [ADR 0005](docs/adr/0005-dev-container.md).
+
+1. Start Docker Desktop.
+2. Create `.env` from the template and fill in `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` and
+   `LAB01_PATH`. The container won't start without them.
+   ```bash
+   cp .env.example .env
+   ```
+3. Delete any old host virtual environment (`.venv/`). It's a Windows/macOS interpreter the
+   container can't use.
+4. In VS Code: **Dev Containers: Reopen in Container**. The first build installs the dev tools and the
+   pre-commit hook, and starts PostgreSQL + pgvector (`db:5432`) and Azurite (`azurite:10000`).
+
+Then, in the container terminal:
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: source .venv/Scripts/activate
-make install                       # dev tools + pre-commit hook (gitleaks runs in Docker)
-
-cp .env.example .env               # fill in POSTGRES_* (and Azurite ports if 10000 is taken)
-make up                            # PostgreSQL + pgvector, Azurite
-
 make lint                          # ruff + mypy --strict
 make test                          # pytest
 ```
 
-No `make`? Every target in the [`Makefile`](Makefile) is a single `python -m …` or `docker compose` command you can run directly.
+Commit from inside the container: the pre-commit hook (gitleaks, ruff) is installed there.
+The first commit takes a few minutes while pre-commit builds gitleaks.
+
+### Cleanup (on the host)
+
+```bash
+docker compose down                # stop db and azurite
+docker compose down -v             # also delete volumes: database, Azurite data AND the
+                                   # Claude Code login volume
+```

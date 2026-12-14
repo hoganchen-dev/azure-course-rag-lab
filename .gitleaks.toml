@@ -1,0 +1,13 @@
+# Gitleaks configuration, used by the pre-commit hook and the CI gitleaks job.
+
+[extend]
+# Keep all built-in rules. Without this, this file would REPLACE them and
+# gitleaks would silently stop detecting anything.
+useDefault = true
+
+[allowlist]
+description = "Azurite well-known development key (public, emulator-only)"
+# Only this exact key is allowed. Any other storage key is still reported.
+regexes = [
+  '''Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==''',
+]

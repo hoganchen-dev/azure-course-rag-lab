@@ -1,12 +1,11 @@
-# Install once per clone: pre-commit install
+# Runs inside the dev container. Installed by postCreateCommand (pre-commit install).
 # Revs are pinned; bump them with: pre-commit autoupdate
+# Keep the gitleaks rev in step with the image tag in .github/workflows/ci.yml.
 repos:
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.30.0
+    rev: v8.30.1
     hooks:
-      # Runs the official gitleaks image (needs Docker running). Building from
-      # source is blocked by Windows Application Control on the dev machine.
-      - id: gitleaks-docker
+      - id: gitleaks
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.7
@@ -17,17 +16,10 @@ repos:
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
-    # Entries go through `python -m` because Windows Application Control on the
-    # dev machine blocks pip's generated console-script .exe launchers.
     hooks:
       - id: end-of-file-fixer
-        entry: python -m pre_commit_hooks.end_of_file_fixer
       - id: trailing-whitespace
-        entry: python -m pre_commit_hooks.trailing_whitespace_fixer
       - id: check-yaml
-        entry: python -m pre_commit_hooks.check_yaml
       - id: check-added-large-files
-        entry: python -m pre_commit_hooks.check_added_large_files
         args: [--maxkb=500]
       - id: check-merge-conflict
-        entry: python -m pre_commit_hooks.check_merge_conflict
