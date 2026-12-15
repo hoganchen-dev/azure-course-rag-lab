@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-14
+- **Superseded in part by:** [0006](0006-uv.md) (dependencies are managed with uv in a venv)
 
 ## Context
 

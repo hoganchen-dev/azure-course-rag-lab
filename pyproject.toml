@@ -16,6 +16,12 @@ dev = [
     "ruff>=0.17.7",
 ]
 
+[tool.uv]
+# Single source of truth for the uv version: uv refuses to run at any other version, and
+# astral-sh/setup-uv in CI reads this pin. Keep the pip pin in .devcontainer/devcontainer.json
+# (postCreateCommand) in step. See docs/adr/0006-uv.md.
+required-version = "==0.13.15"
+
 [tool.ruff]
 target-version = "py313"
 line-length = 100
