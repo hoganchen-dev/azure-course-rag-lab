@@ -61,8 +61,8 @@ Constraints and facts:
     keeps the filter from discarding much;
   - pgvector's iterative index scans (`hnsw.iterative_scan`) keep searching until enough rows pass
     the filter. The default differs by version: 0.8 shipped `off`, while the local 1.0.0 image reports
-    `strict_order` (`pg_settings.source = default`). The image tag is not pinned to a pgvector
-    version, and Azure PostgreSQL Flexible Server may run a different one, so retrieval sets
+    `strict_order` (`pg_settings.source = default`). The local image is now pinned (see below),
+    but Azure PostgreSQL Flexible Server may run a different version, so retrieval sets
     `hnsw.iterative_scan` explicitly for its transaction rather than relying on the server default;
   - a partial index or exact search remain options if those are not enough.
 
@@ -80,6 +80,11 @@ Constraints and facts:
 - **The answer/refusal threshold** on distance is not decided here; it will be set from eval results in M1–M2.
 - Default HNSW parameters (`m`, `ef_construction`, `ef_search`) are accepted for now; tuning only if evals or
   `EXPLAIN ANALYZE` show a recall or latency problem.
+- **The local database image is pinned** by version tag and digest in `docker-compose.yml`
+  (`pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d…`), because pgvector defaults such as
+  `hnsw.iterative_scan` change between versions. An upgrade is its own PR that re-checks those
+  defaults. When CI needs PostgreSQL (M1), it starts the same compose service, so the image is
+  defined in one place. Pinning does not cover Azure, where the explicit `SET LOCAL` still applies.
 
 ## References
 
