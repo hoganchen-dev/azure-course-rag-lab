@@ -20,10 +20,12 @@
   //    in from the host gitconfig make git warn on stderr, and gitleaks then skips the scan and
   //    reports "no leaks found"), then trust this repo. Only edits the container's ~/.gitconfig.
   // 4. uv, pinned (keep in step with required-version in pyproject.toml; ADR 0006), installed
-  //    with the system Python by full path: the venv is first on PATH and has no pip. Then sync
+  //    with the system Python by full path: the venv is first on PATH and has no pip. uv is also
+  //    run as `python -m uv`: pip puts it in ~/.local/bin, which isn't on PATH yet during the
+  //    first build (the login shell only adds it if it already existed). Then sync
   //    the venv from uv.lock (--locked fails on a stale lock, like CI) into
   //    UV_PROJECT_ENVIRONMENT (/home/vscode/.venv), and install the git hook with the venv's Python.
-  "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && (command -v make >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends make)) && (git config --global --get-all safe.directory | grep -v '^/' | while IFS= read -r d; do git config --global --fixed-value --unset-all safe.directory \"$d\"; done; git config --global --fixed-value --get safe.directory /workspaces/azure-course-rag-lab >/dev/null || git config --global --add safe.directory /workspaces/azure-course-rag-lab) && /usr/local/bin/python -m pip install --user uv==0.13.15 &&uv sync --locked && uv run --locked pre-commit install",
+  "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && (command -v make >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends make)) && (git config --global --get-all safe.directory | grep -v '^/' | while IFS= read -r d; do git config --global --fixed-value --unset-all safe.directory \"$d\"; done; git config --global --fixed-value --get safe.directory /workspaces/azure-course-rag-lab >/dev/null || git config --global --add safe.directory /workspaces/azure-course-rag-lab) && /usr/local/bin/python -m pip install --user uv==0.13.15 && /usr/local/bin/python -m uv sync --locked && /usr/local/bin/python -m uv run --locked pre-commit install",
 
   // The venv's tools (pytest, pre-commit, ...) are on PATH in terminals.
   "remoteEnv": {
