@@ -21,6 +21,11 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: "5432"
       CLAUDE_CONFIG_DIR: /home/vscode/.claude
+      # uv keeps the project venv in the container's own filesystem, not in the repo, which is
+      # bind-mounted from Windows (slow I/O, no Linux file ownership). See docs/adr/0006-uv.md.
+      UV_PROJECT_ENVIRONMENT: /home/vscode/.venv
+      # Use the image's Python 3.13 (ADR 0003); never download another interpreter.
+      UV_PYTHON_DOWNLOADS: never
       # Azurite's well-known development account. The key is public and documented by
       # Microsoft; it only works against the local emulator. Allow-listed in .gitleaks.toml.
       AZURE_STORAGE_CONNECTION_STRING: >-

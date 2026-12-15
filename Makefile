@@ -1,29 +1,30 @@
-# Run inside the dev container (.devcontainer/). Targets use `python -m` so
-# they behave the same there and in CI. The dev container starts and stops
-# db and azurite itself, so there are no up/down targets.
-PYTHON ?= python
+# Run inside the dev container (.devcontainer/). Targets run through uv, against the venv
+# synced from uv.lock (ADR 0006), so they behave the same there and in CI. --locked makes
+# a stale uv.lock an error instead of silently rewriting it: after editing pyproject.toml,
+# run `uv lock` and commit uv.lock. The dev container starts and stops db and azurite
+# itself, so there are no up/down targets.
+UV_RUN ?= uv run --locked
 
 .PHONY: help install lint format test
 
 help:
-	@echo "install  Install dev tools and the pre-commit hook (postCreateCommand does this)"
+	@echo "install  Sync the venv from uv.lock and install the pre-commit hook (postCreateCommand does this)"
 	@echo "lint     ruff check, ruff format --check, mypy"
 	@echo "format   Apply ruff fixes and formatting"
 	@echo "test     Run pytest"
 
 install:
-	$(PYTHON) -m pip install --upgrade pip
-	$(PYTHON) -m pip install --group dev
-	$(PYTHON) -m pre_commit install
+	uv sync --locked
+	$(UV_RUN) pre-commit install
 
 lint:
-	$(PYTHON) -m ruff check .
-	$(PYTHON) -m ruff format --check .
-	$(PYTHON) -m mypy
+	$(UV_RUN) ruff check .
+	$(UV_RUN) ruff format --check .
+	$(UV_RUN) mypy
 
 format:
-	$(PYTHON) -m ruff check --fix .
-	$(PYTHON) -m ruff format .
+	$(UV_RUN) ruff check --fix .
+	$(UV_RUN) ruff format .
 
 test:
-	$(PYTHON) -m pytest
+	$(UV_RUN) pytest

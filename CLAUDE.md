@@ -123,12 +123,20 @@ All development happens inside the dev container (`.devcontainer/`, see ADR 0005
 commits. Opening it starts PostgreSQL + pgvector (`db:5432`) and Azurite (`azurite:10000`) and
 installs the dev tools and the pre-commit hook. No host ports are published.
 
+Dependencies are managed with uv (ADR 0006). The venv lives at `/home/vscode/.venv`
+(`UV_PROJECT_ENVIRONMENT`), outside the repo; `uv.lock` is committed.
+
 ```bash
 make test                     # pytest
 make lint                     # ruff check + ruff format --check + mypy --strict
 make format                   # apply ruff fixes and formatting
-make install                  # re-install dev tools + pre-commit hook (postCreateCommand does this)
+make install                  # uv sync --locked + pre-commit hook (postCreateCommand does this)
+uv sync --locked              # bring the venv in line with uv.lock
+uv lock                       # after editing pyproject.toml; commit uv.lock with it
+uv add <pkg>                  # add a dependency (ask first, see Coding standards)
 ```
+
+Make targets use `uv run --locked`: a stale `uv.lock` is an error, locally and in CI.
 
 Not yet real (M1+): `make eval` (run evals/cases against the local stack), `make index`
 (run the indexer graph once).

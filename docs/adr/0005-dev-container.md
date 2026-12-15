@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-14
+- **Superseded in part by:** [0006](0006-uv.md) (dependencies are managed with uv in a venv)
 
 ## Context
 
@@ -49,13 +50,17 @@ All Python development and all commits happen inside a VS Code dev container, co
   Dockerfile when one is added, likely in M3/M4 for the Azure CLI and Functions Core Tools.
 - The gitleaks pre-commit hook fails open: if git writes anything to stderr, gitleaks skips the
   staged diff and still reports "no leaks found". Windows-only `safe.directory` entries (`C:/...`)
-  from the host gitconfig caused exactly this. `postCreateCommand` removes `safe.directory` entries
-  that aren't absolute Linux paths and trusts the repo path. After a rebuild, verify the hook by
-  staging a fake token and checking that the commit is rejected.
-- Because `postCreateCommand` creates `~/.gitconfig` first, VS Code no longer copies the Windows
-  gitconfig into the container. Commit identity comes from the repo's `.git/config`, and the
-  credential helper from the container's `/etc/gitconfig`. Windows-only git aliases or settings
-  are not available in the container.
+  from the host gitconfig caused exactly this. `postAttachCommand` removes `safe.directory` entries
+  that aren't absolute Linux paths and trusts the repo path. It first ran in `postCreateCommand`,
+  but VS Code copies the host gitconfig during startup in no fixed order with that command: once
+  `postCreateCommand` got faster (ADR 0006), the copy re-added the entries afterwards and a probe
+  commit got through. Prevention is layered: remove `C:/...` entries from the host gitconfig, clean up on
+  every attach, and after a rebuild verify the hook by staging a fake token and checking that the
+  commit is rejected.
+- VS Code merges the host gitconfig into the container's `~/.gitconfig` at startup, whether or not
+  the file already exists, so host settings (including any future `C:/...` paths) can reappear
+  after a rebuild. Do not rely on the container's `~/.gitconfig` content: commit identity is set in
+  the repo's `.git/config`, and VS Code supplies the git credential helper.
 - A `.git/hooks/pre-commit` created from Windows is owned by `root` on the bind mount, so
   `pre-commit install` cannot `chmod` it and `postCreateCommand` fails with exit code 3. Delete that
   hook once and reinstall it from the container. Files created inside the container belong to

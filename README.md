@@ -15,17 +15,22 @@ the Dev Containers extension; nothing Python-related on the host. See [ADR 0005]
    ```bash
    cp .env.example .env
    ```
-3. Delete any old host virtual environment (`.venv/`). It's a Windows/macOS interpreter the
-   container can't use.
-4. In VS Code: **Dev Containers: Reopen in Container**. The first build installs the dev tools and the
-   pre-commit hook, and starts PostgreSQL + pgvector (`db:5432`) and Azurite (`azurite:10000`).
+3. Delete any old host virtual environment (`.venv/`) in the repo. It's unused: the container keeps
+   its own venv at `/home/vscode/.venv`.
+4. In VS Code: **Dev Containers: Reopen in Container**. The first build installs uv, syncs the venv
+   from `uv.lock` (see [ADR 0006](docs/adr/0006-uv.md)), installs the pre-commit hook, and starts
+   PostgreSQL + pgvector (`db:5432`) and Azurite (`azurite:10000`).
 
 Then, in the container terminal:
 
 ```bash
 make lint                          # ruff + mypy --strict
 make test                          # pytest
+uv lock                            # after changing dependencies in pyproject.toml
 ```
+
+Commit `uv.lock` together with any `pyproject.toml` dependency change: CI runs `uv sync --locked`
+and fails if the lock file is out of date.
 
 Commit from inside the container: the pre-commit hook (gitleaks, ruff) is installed there.
 The first commit takes a few minutes while pre-commit builds gitleaks.

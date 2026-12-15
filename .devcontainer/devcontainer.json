@@ -16,11 +16,26 @@
   // 1. The claude-config volume is created root-owned (the folder doesn't exist in the
   //    image), so hand it to the vscode user. Move this into a Dockerfile if we add one.
   // 2. Install make if the image lacks it.
-  // 3. Git safe.directory: drop entries that aren't absolute Linux paths (Windows paths copied
-  //    in from the host gitconfig make git warn on stderr, and gitleaks then skips the scan and
-  //    reports "no leaks found"), then trust this repo. Only edits the container's ~/.gitconfig.
-  // 4. Dev tools from pyproject.toml (pip >= 25.1 is needed for --group), then the git hook.
-  "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && (command -v make >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends make)) && (git config --global --get-all safe.directory | grep -v '^/' | while IFS= read -r d; do git config --global --fixed-value --unset-all safe.directory \"$d\"; done; git config --global --fixed-value --get safe.directory /workspaces/azure-course-rag-lab >/dev/null || git config --global --add safe.directory /workspaces/azure-course-rag-lab) && python -m pip install --upgrade pip && python -m pip install --group dev && pre-commit install",
+  // 3. uv, pinned (keep in step with required-version in pyproject.toml; ADR 0006), installed
+  //    with the system Python by full path: the venv is first on PATH and has no pip. uv is also
+  //    run as `python -m uv`: pip puts it in ~/.local/bin, which isn't on PATH yet during the
+  //    first build (the login shell only adds it if it already existed). Then sync
+  //    the venv from uv.lock (--locked fails on a stale lock, like CI) into
+  //    UV_PROJECT_ENVIRONMENT (/home/vscode/.venv), and install the git hook with the venv's Python.
+  "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude && (command -v make >/dev/null || (sudo apt-get update && sudo apt-get install -y --no-install-recommends make)) && /usr/local/bin/python -m pip install --user uv==0.13.15 && /usr/local/bin/python -m uv sync --locked && /usr/local/bin/python -m uv run --locked pre-commit install",
+
+  // Git safe.directory: drop entries that aren't absolute Linux paths (Windows paths copied in
+  // from the host gitconfig make git warn on stderr, and gitleaks then skips the scan and reports
+  // "no leaks found"), then trust this repo. Only edits the container's ~/.gitconfig.
+  // This runs on every attach, not in postCreateCommand: VS Code copies the host gitconfig
+  // during startup, unordered with postCreateCommand, and once re-added the Windows entries
+  // after the cleanup had run (ADR 0005).
+  "postAttachCommand": "git config --global --get-all safe.directory | grep -v '^/' | while IFS= read -r d; do git config --global --fixed-value --unset-all safe.directory \"$d\"; done; git config --global --fixed-value --get safe.directory /workspaces/azure-course-rag-lab >/dev/null || git config --global --add safe.directory /workspaces/azure-course-rag-lab",
+
+  // The venv's tools (pytest, pre-commit, ...) are on PATH in terminals.
+  "remoteEnv": {
+    "PATH": "/home/vscode/.venv/bin:${containerEnv:PATH}"
+  },
 
   "customizations": {
     "vscode": {
@@ -34,8 +49,9 @@
         "anthropic.claude-code"
       ],
       "settings": {
-        "python.defaultInterpreterPath": "/usr/local/bin/python",
-        // Use the ruff and mypy installed from pyproject.toml, the same versions CI uses.
+        // The uv-managed venv (UV_PROJECT_ENVIRONMENT), not the system Python.
+        "python.defaultInterpreterPath": "/home/vscode/.venv/bin/python",
+        // Use the ruff and mypy from the venv (uv.lock), the same versions CI uses.
         "ruff.importStrategy": "fromEnvironment",
         "mypy-type-checker.importStrategy": "fromEnvironment",
         "sqltools.connections": [
