@@ -2,6 +2,29 @@
 
 Newest entry first. Each entry: date, done, blocked, next.
 
+## 2026-12-15 — uv for dependency management (merged, #5)
+
+**Done**
+- PR #5 squash-merged (`9430c0a`): uv 0.13.15 manages dependencies with a committed `uv.lock`
+  (ADR 0006). Venv at `/home/vscode/.venv`, outside the Windows bind mount. Makefile and CI use
+  `--locked`, so a stale lock fails. `setup-uv` pinned to a commit SHA.
+- Found on a real rebuild and fixed: `uv` wasn't on PATH during the first `postCreateCommand`, so
+  the venv was never created. Now called as `python -m uv`. Lesson: test under first-build
+  conditions, not in a container that already has the state.
+- Found and fixed: a probe commit **got through** after a rebuild. VS Code merges the host gitconfig
+  during startup in no fixed order with `postCreateCommand`. Once uv made it fast, the Windows
+  `safe.directory` entries came back after the cleanup. Fixed in layers: host gitconfig cleaned,
+  cleanup moved to `postAttachCommand`, ADR 0005 updated. The probe was undone locally, never pushed.
+
+**Blocked / notes**
+- `postAttachCommand` ordering is not yet verified on a real rebuild (tested by seeding an entry).
+
+**Next**
+- Rebuild, then confirm `safe.directory` has only the repo path and a probe commit is rejected.
+- Secrets-hook canary PR: prove on every attach that the gitleaks hook rejects a fake token, and
+  warn loudly if it doesn't. Now the top priority: a cleanup that "works" silently stopped working.
+- Plan the M1 units, then review them here.
+
 ## 2026-12-14 — Dev container (merged, #3)
 
 **Done**
