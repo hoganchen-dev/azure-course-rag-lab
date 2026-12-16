@@ -54,6 +54,18 @@
         // Use the ruff and mypy from the venv (uv.lock), the same versions CI uses.
         "ruff.importStrategy": "fromEnvironment",
         "mypy-type-checker.importStrategy": "fromEnvironment",
+        // Format Python with ruff on save and sort imports, so the editor and `make format`
+        // agree and `make lint` / CI don't fail on layout.
+        "[python]": {
+          "editor.defaultFormatter": "charliermarsh.ruff",
+          "editor.formatOnSave": true,
+          "editor.codeActionsOnSave": {
+            "source.organizeImports.ruff": "explicit"
+          }
+        },
+        // Same rules as the end-of-file-fixer and trailing-whitespace pre-commit hooks, for all files.
+        "files.insertFinalNewline": true,
+        "files.trimTrailingWhitespace": true,
         "sqltools.connections": [
           {
             "name": "course_rag (local)",
