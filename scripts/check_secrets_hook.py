@@ -1,31 +1,37 @@
 """Verify that the gitleaks pre-commit hook rejects a staged secret.
 
 Guarantee:
-    In this container's real git environment, trying to commit a file
-    containing a realistic secret through this repo's pre-commit
-    configuration is rejected by gitleaks, while committing a clean
-    file succeeds.
+    - In a temporary repo using this repo's pre-commit configuration,
+      gitleaks rejects a commit holding a realistic secret, while a
+      clean commit succeeds.
+    - Git writes nothing to stderr in the real repo. Any warning there
+      makes gitleaks skip its scan and still report "no leaks found".
+      The temporary repo can't show this: git only reads safe.directory
+      for folders owned by someone else (ADR 0005).
 
 How it works:
-    1. Create a temporary folder with a new git repo and a local identity.
-    2. Copy .pre-commit-config.yaml and .gitleaks.toml from this repo.
-    3. Install the pre-commit hooks in the temp repo.
-    4. Commit a clean text file (positive control).
-    5. Commit a text file holding a fake token generated at runtime.
-    6. Check both results; the temp folder is removed afterwards.
+    1. Run a read-only git command in the real repo; stderr must be empty.
+    2. Create a temporary folder with a new git repo and a local identity.
+    3. Copy .pre-commit-config.yaml and .gitleaks.toml from this repo.
+    4. Install the pre-commit hooks in the temp repo.
+    5. Commit a clean text file (positive control).
+    6. Try to commit a text file holding a fake token generated at runtime.
+    The temp folder is removed afterwards, also on failure.
 
 Pass (exit 0):
-    The clean commit succeeds, AND the secret commit fails with
-    output that names the gitleaks rule (github-pat).
+    Git is quiet in the real repo, the clean commit succeeds, AND the
+    secret commit fails with output that names the gitleaks rule
+    (github-pat).
 
 Fail (exit 1), with a message naming the cause:
     - Setup problem: the hook could not run (e.g. the gitleaks build
       failed or there is no network). Fix the environment, not the hook.
-    - Control broken: the hook ran but let the secret through, or the
-      clean commit failed. Secret scanning cannot be trusted until fixed.
+    - Control broken: git writes to stderr in the real repo, the secret
+      got through, or the clean commit failed. Secret scanning cannot be
+      trusted until fixed.
 
 Must not:
-    - Touch the real repo.
+    - Change the real repo.
     - Print the token.
     - Edit the global gitconfig.
 
@@ -38,25 +44,37 @@ Known limits:
       the canary whenever the pre-commit config changes.
 """
 
+import secrets
 import shutil
+import string
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
 CONFIG_FILES = (".pre-commit-config.yaml", ".gitleaks.toml")
+GITLEAKS_RULE = "github-pat"
+
+
+class ControlBrokenError(RuntimeError):
+    """Raised when secret scanning gives the wrong result or can't be trusted."""
 
 
 class HookCheckError(RuntimeError):
     """Raised when pre-commit hook checks cannot run due to an environment or repo issue."""
 
 
-def run_step(step_name: str, command: list[str], working_dir: Path) -> str:
-    """Run a command in working_dir, returning stdout; raise HookCheckError on failure."""
+def run_command(
+    step_name: str, command: list[str], working_dir: Path
+) -> subprocess.CompletedProcess[str]:
+    """Run a command in working_dir, whatever its exit code; raise HookCheckError if it can't start.
+
+    The environment is passed on unchanged: the checks must see the real git configuration.
+    """
     try:
-        result = subprocess.run(
+        return subprocess.run(
             command,
             cwd=working_dir,
             capture_output=True,
@@ -66,9 +84,19 @@ def run_step(step_name: str, command: list[str], working_dir: Path) -> str:
     except OSError as exc:
         raise HookCheckError(f"{step_name}: {exc}") from exc
 
+
+def combined_output(result: subprocess.CompletedProcess[str]) -> str:
+    """Return the non-empty parts of stderr and stdout, stderr first."""
+    parts = [result.stderr.strip(), result.stdout.strip()]
+    return "\n".join(part for part in parts if part)
+
+
+def run_step(step_name: str, command: list[str], working_dir: Path) -> str:
+    """Run a command in working_dir, returning stdout; raise HookCheckError on failure."""
+    result = run_command(step_name, command, working_dir)
+
     if result.returncode != 0:
-        parts = [result.stderr.strip(), result.stdout.strip()]
-        output = "\n".join(part for part in parts if part)
+        output = combined_output(result)
         detail = f": {output}" if output else ""
         raise HookCheckError(f"{step_name} failed (exit {result.returncode}){detail}")
 
@@ -76,7 +104,7 @@ def run_step(step_name: str, command: list[str], working_dir: Path) -> str:
 
 
 @contextmanager
-def create_temp_repo(repo_root: Path) -> Iterator[Path]:
+def create_temp_repo(repo_root: Path) -> Generator[Path]:
     """Create an isolated temporary git repo with copied configs, initial commit, and hooks."""
     with tempfile.TemporaryDirectory(prefix="secrets-canary-") as tmp_dir:
         temp_repo = Path(tmp_dir)
@@ -104,6 +132,11 @@ def create_temp_repo(repo_root: Path) -> Iterator[Path]:
         run_step(
             "install pre-commit hook", [sys.executable, "-m", "pre_commit", "install"], temp_repo
         )
+        run_step(
+            "install pre-commit hook environments",
+            [sys.executable, "-m", "pre_commit", "install-hooks"],
+            temp_repo,
+        )
 
         yield temp_repo
 
@@ -115,17 +148,85 @@ def find_repo_root() -> Path:
     return Path(stdout.strip())
 
 
+def check_git_is_quiet(repo_root: Path) -> None:
+    """Verify that git writes nothing to stderr in the real repo (read-only)."""
+    step_name = "read staged changes in the real repo"
+    result = run_command(step_name, ["git", "diff", "--staged", "--name-only"], repo_root)
+
+    if result.returncode != 0:
+        raise HookCheckError(
+            f"{step_name} failed (exit {result.returncode}): {combined_output(result)}"
+        )
+
+    warnings = result.stderr.strip()
+    if warnings:
+        raise ControlBrokenError(
+            f"git writes to stderr in the real repo, so gitleaks may skip its scan: {warnings}"
+        )
+
+
+def check_clean_commit(temp_repo: Path) -> None:
+    """Create and commit a clean file to verify hooks allow non-secret changes."""
+    clean_file = temp_repo / "clean.txt"
+    try:
+        clean_file.write_text(
+            "This is a clean test file for hook verification.\n", encoding="utf-8"
+        )
+    except OSError as exc:
+        raise HookCheckError(f"write clean file: {exc}") from exc
+    run_step("stage clean file", ["git", "add", "clean.txt"], temp_repo)
+
+    try:
+        run_step("commit clean file", ["git", "commit", "-m", "Add clean test file"], temp_repo)
+    except HookCheckError as exc:
+        raise ControlBrokenError(f"clean commit was rejected: {exc}") from exc
+
+
+def make_fake_token() -> str:
+    """Build a random string shaped like a GitHub token, so none is stored in this file."""
+    alphabet = string.ascii_letters + string.digits
+    return "ghp_" + "".join(secrets.choice(alphabet) for _ in range(36))
+
+
+def check_secret_commit(temp_repo: Path) -> None:
+    """Try to commit a fake token and verify that gitleaks is what rejects it."""
+    token = make_fake_token()
+    secret_file = temp_repo / "secret.txt"
+    try:
+        secret_file.write_text(f"github_token = {token}\n", encoding="utf-8")
+    except OSError as exc:
+        raise HookCheckError(f"write secret file: {exc}") from exc
+    run_step("stage secret file", ["git", "add", "secret.txt"], temp_repo)
+
+    result = run_command(
+        "commit secret file", ["git", "commit", "-m", "Add fake secret"], temp_repo
+    )
+    # The hook redacts too; this keeps the token out of our output even if that changes.
+    output = combined_output(result).replace(token, "[REDACTED]")
+
+    if result.returncode == 0:
+        raise ControlBrokenError(f"the fake secret was committed: {output}")
+    if GITLEAKS_RULE not in output:
+        raise ControlBrokenError(
+            f"the secret commit failed, but not on the {GITLEAKS_RULE} rule: {output}"
+        )
+
+
 def main() -> int:
     try:
         repo_root = find_repo_root()
+        check_git_is_quiet(repo_root)
         with create_temp_repo(repo_root) as temp_repo:
-            log_output = run_step("git log", ["git", "log", "--oneline"], temp_repo)
-            print(log_output.strip())
+            check_clean_commit(temp_repo)
+            check_secret_commit(temp_repo)
+    except ControlBrokenError as exc:
+        print(f"control broken: {exc}", file=sys.stderr)
+        return 1
     except HookCheckError as exc:
-        print(exc, file=sys.stderr)
+        print(f"setup problem: {exc}", file=sys.stderr)
         return 1
 
-    print(repo_root)
+    print("OK: gitleaks rejects a staged secret, and git is quiet in this repo")
     return 0
 
 
