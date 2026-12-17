@@ -45,6 +45,11 @@ jobs:
       - name: Pytest
         run: uv run --locked pytest
 
+      # Builds the hooks and tries to commit a fake token in a throwaway repo. This tests the
+      # hook and its config; a developer's own git setup is checked on container attach.
+      - name: Secrets hook canary
+        run: make check-secrets-hook
+
   gitleaks:
     name: gitleaks (full history)
     runs-on: ubuntu-latest

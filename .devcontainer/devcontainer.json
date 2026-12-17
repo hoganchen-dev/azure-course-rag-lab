@@ -30,7 +30,9 @@
   // This runs on every attach, not in postCreateCommand: VS Code copies the host gitconfig
   // during startup, unordered with postCreateCommand, and once re-added the Windows entries
   // after the cleanup had run (ADR 0005).
-  "postAttachCommand": "git config --global --get-all safe.directory | grep -v '^/' | while IFS= read -r d; do git config --global --fixed-value --unset-all safe.directory \"$d\"; done; git config --global --fixed-value --get safe.directory /workspaces/azure-course-rag-lab >/dev/null || git config --global --add safe.directory /workspaces/azure-course-rag-lab",
+  // Last, prove that the gitleaks hook rejects a secret in this environment. uv is run as
+  // `python -m uv` for the same PATH reason as in postCreateCommand.
+  "postAttachCommand": "git config --global --get-all safe.directory | grep -v '^/' | while IFS= read -r d; do git config --global --fixed-value --unset-all safe.directory \"$d\"; done; git config --global --fixed-value --get safe.directory /workspaces/azure-course-rag-lab >/dev/null || git config --global --add safe.directory /workspaces/azure-course-rag-lab; make check-secrets-hook UV_RUN='/usr/local/bin/python -m uv run --locked'",
 
   // The venv's tools (pytest, pre-commit, ...) are on PATH in terminals.
   "remoteEnv": {
