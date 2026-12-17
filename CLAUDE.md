@@ -130,6 +130,7 @@ Dependencies are managed with uv (ADR 0006). The venv lives at `/home/vscode/.ve
 make test                     # pytest
 make lint                     # ruff check + ruff format --check + mypy --strict
 make format                   # apply ruff fixes and formatting
+make check-secrets-hook       # prove the gitleaks hook rejects a secret (runs on attach and in CI)
 make install                  # uv sync --locked + pre-commit hook (postCreateCommand does this)
 uv sync --locked              # bring the venv in line with uv.lock
 uv lock                       # after editing pyproject.toml; commit uv.lock with it

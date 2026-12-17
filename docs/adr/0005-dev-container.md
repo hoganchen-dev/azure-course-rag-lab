@@ -55,8 +55,9 @@ All Python development and all commits happen inside a VS Code dev container, co
   but VS Code copies the host gitconfig during startup in no fixed order with that command: once
   `postCreateCommand` got faster (ADR 0006), the copy re-added the entries afterwards and a probe
   commit got through. Prevention is layered: remove `C:/...` entries from the host gitconfig, clean up on
-  every attach, and after a rebuild verify the hook by staging a fake token and checking that the
-  commit is rejected.
+  every attach, then run `make check-secrets-hook` (`scripts/check_secrets_hook.py`). It fails if git
+  writes to stderr in this repo, or if the hook doesn't reject a fake token in a throwaway repo. CI
+  runs it too, which covers the hook and its config but not a developer's own gitconfig.
 - VS Code merges the host gitconfig into the container's `~/.gitconfig` at startup, whether or not
   the file already exists, so host settings (including any future `C:/...` paths) can reappear
   after a rebuild. Do not rely on the container's `~/.gitconfig` content: commit identity is set in
