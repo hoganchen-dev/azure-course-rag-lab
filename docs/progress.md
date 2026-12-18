@@ -2,6 +2,31 @@
 
 Newest entry first. Each entry: date, done, blocked, next.
 
+## 2026-12-17 — Secrets hook canary (merged, #8)
+
+**Done**
+- PR #8 squash-merged (`35c3d74`): `make check-secrets-hook` proves that the gitleaks hook rejects a
+  fake token and accepts a clean commit. It runs on every container attach and in CI.
+- Found while testing the design: a throwaway repo can't show the `safe.directory` warnings that made
+  gitleaks skip its scan, because git only reads that setting for folders owned by someone else. The
+  canary therefore also fails if git writes to stderr in the real repo. Lesson: check that a test
+  fails on the original bug before trusting it.
+- Hogan wrote the script up to the clean-commit check. Claude wrote the last two checks and the
+  wiring at Hogan's request, to get back to the M1 plan.
+- Also merged: pgvector image pinned by version and digest (#6), M1 units in `docs/plan.md` (#7),
+  ruff format on save (#9).
+
+**Blocked / notes**
+- The attach command was confirmed on a real rebuild: cleanup, then canary `OK`. The host gitconfig is
+  clean now, so the cleanup itself was only tested with a throwaway bad gitconfig.
+- CI can't catch a developer's bad gitconfig. Only the check on attach does.
+- The canary has no pytest tests; its failure cases were run by hand. `scripts/` isn't in mypy's
+  `files` list.
+
+**Next**
+- M1 Slice A, starting with A1 (Settings).
+- Post-mortems for the two fail-open incidents in `docs/incidents/`.
+
 ## 2026-12-15 — uv for dependency management (merged, #5)
 
 **Done**
