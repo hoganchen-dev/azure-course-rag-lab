@@ -6,7 +6,9 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
 # Runtime dependencies arrive with the code that needs them (M1+).
-dependencies = []
+dependencies = [
+    "pydantic-settings>=2.16.4",
+]
 
 [dependency-groups]
 dev = [
@@ -40,7 +42,10 @@ select = [
 [tool.mypy]
 python_version = "3.13"
 strict = true
-files = ["api", "indexer", "mcp_server"]
+files = ["core", "api", "indexer", "mcp_server"]
+# Understands pydantic models: e.g. BaseSettings fields come from the environment, so
+# Settings() needs no arguments.
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
