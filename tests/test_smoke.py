@@ -20,6 +20,8 @@ import pytest
         "api.services",
         "indexer",
         "mcp_server",
+        "core",
+        "core.settings",
     ],
 )
 def test_package_imports(module: str) -> None:

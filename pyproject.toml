@@ -43,6 +43,9 @@ select = [
 python_version = "3.13"
 strict = true
 files = ["core", "api", "indexer", "mcp_server"]
+# Understands pydantic models: e.g. BaseSettings fields come from the environment, so
+# Settings() needs no arguments.
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
