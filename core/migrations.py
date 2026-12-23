@@ -1,5 +1,6 @@
-"""Parse, validate and discover SQL migration filenames."""
+"""Parse, validate, discover and checksum SQL migration filenames."""
 
+import hashlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +15,7 @@ class InvalidMigrationName(MigrationFileError):
 
 
 class DuplicateMigrationVersion(MigrationFileError):
-    """Raised when a migration file has duplicate version."""
+    """Raised when two migration files share a version."""
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,12 @@ def parse_migration_filename(filename: str) -> MigrationFile:
 
 
 def discover_migrations(directory: Path) -> list[MigrationFile]:
-    """Discover and sort SQL migration files in directory."""
+    """Discover and sort SQL migration files in directory.
+
+    Skips non-file entries (such as subdirectories) and dotfiles. Raises
+    FileNotFoundError if directory does not exist, InvalidMigrationName for
+    malformed filenames, and DuplicateMigrationVersion for duplicate versions.
+    """
     seen: dict[int, str] = {}
     migrations: list[MigrationFile] = []
 
@@ -64,3 +70,14 @@ def discover_migrations(directory: Path) -> list[MigrationFile]:
         migrations.append(migration)
 
     return sorted(migrations, key=lambda m: m.version)
+
+
+def normalize_migration_bytes(content: bytes) -> bytes:
+    """Normalize CRLF line endings to LF while preserving other bytes."""
+    return content.replace(b"\r\n", b"\n")
+
+
+def migration_checksum(content: bytes) -> str:
+    """Return the lowercase SHA-256 hex digest of content after CRLF -> LF."""
+    normalized = normalize_migration_bytes(content)
+    return hashlib.sha256(normalized).hexdigest()

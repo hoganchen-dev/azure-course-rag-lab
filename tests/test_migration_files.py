@@ -1,4 +1,4 @@
-"""Unit tests for SQL migration filename parsing and disctory discovery."""
+"""Unit tests for SQL migration filename parsing and directory discovery."""
 
 from pathlib import Path
 
