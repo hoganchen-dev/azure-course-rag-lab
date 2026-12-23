@@ -2,6 +2,51 @@
 
 Newest entry first. Each entry: date, done, blocked, next.
 
+## 2026-12-23 — A2 part 1: migration files, no database (PR open)
+
+**Done**
+- `core/migrations.py`, written by Hogan test-first: parse `NNNN_snake_case.sql` names into a frozen
+  `MigrationFile`; discover a folder in version order (numeric, not by name); reject duplicate
+  versions and any non-hidden file that isn't a valid name; SHA-256 checksum after CRLF → LF.
+  50 tests, no database. Errors share a base class, `MigrationFileError`, for exit code 2 later.
+- Added `psycopg[binary]` 3.3.10 for the runner (Claude, approved).
+- Lesson: a test that was never red proves nothing. A hand mutation check (put the old loose regex
+  back) showed four cases that only the new tests catch.
+- A2 design settled (review in plan mode):
+  - `DatabaseSettings` with only the PostgreSQL fields; `Settings` inherits it. The runner and the
+    test fixtures don't need OpenAI variables.
+  - Test fixtures read only the environment (`_env_file=None`) and swap in a `_test` database name.
+  - The runner connects with `autocommit=True`, uses one transaction per file and a session advisory
+    lock (`pg_try_advisory_lock`; lock held → exit 3). `version` is an int primary key.
+  - CI reaches the database through a small compose overlay that publishes `127.0.0.1:5432`.
+  - `chunks.start_char` / `end_char`: NOT NULL, a half-open range (end exclusive, as in Python
+    slices), in code points into the extracted, normalized text, not the raw file. To be recorded
+    in `COMMENT ON COLUMN` and ADR 0007. The browser never slices with them, because JavaScript
+    counts UTF-16 units.
+
+**Blocked / notes**
+- `core/migrations.py` isn't called yet; the runner follows in part 2.
+- A missing migrations folder raises Python's `FileNotFoundError`, so the CLI must also catch
+  `OSError` for a clean exit code.
+
+**Next**
+- Step 4: the `_test` guard. Step 5: `DatabaseSettings`, `core/db.py` `connect()`, the CI overlay.
+- Then the runner (steps 6–15), migrations 0001/0002, schema tests, `make migrate`, ADR 0007.
+
+## 2026-12-20 — A1: typed settings (merged, #10)
+
+**Done**
+- PR #10 squash-merged (`6aa0b67`): `core/settings.py` loads typed settings with pydantic-settings
+  (the LLM provider, OpenAI and PostgreSQL), with secrets as `SecretStr` and input hidden in
+  validation errors. 25 tests. Hogan wrote the code and tests; Claude changed the fixture's list of
+  variables to clear (at Hogan's request) and enabled the pydantic mypy plugin.
+- Found while testing: the dev container loads `.env` into the environment, so real values leaked
+  into a test that didn't use the `fake_env` fixture. The fixture now clears every settings field.
+  An empty `OPENAI_API_KEY` now counts as missing (`env_ignore_empty`).
+
+**Next**
+- A2: minimal schema plus our own migration runner.
+
 ## 2026-12-17 — Secrets hook canary (merged, #8)
 
 **Done**
