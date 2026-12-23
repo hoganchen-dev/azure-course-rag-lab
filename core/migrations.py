@@ -1,4 +1,4 @@
-"""Parse, validate, discover and checksum SQL migration filenames."""
+"""Parse, validate, discover and checksum SQL migration files."""
 
 import hashlib
 import re
