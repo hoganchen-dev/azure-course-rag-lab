@@ -83,3 +83,22 @@ def test_a_file_added_later_is_applied_on_the_next_run(
     with connect(empty_db) as conn:
         versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
         assert versions == [(1,), (2,)]
+
+
+@pytest.mark.db
+def test_a_multi_statement_file_runs_in_one_call(
+    empty_db: DatabaseSettings, tmp_path: Path
+) -> None:
+    """Verify a migration with comments and several statements runs every statement."""
+    content = (
+        b"-- a comment line, like real migrations have\n"
+        b"CREATE TABLE widgets (id integer);\n"
+        b"INSERT INTO widgets (id) VALUES (1), (2);\n"
+    )
+    (tmp_path / "0001_create_widgets.sql").write_bytes(content)
+
+    assert apply_migrations(empty_db, tmp_path) == [1]
+
+    with connect(empty_db) as conn:
+        count = conn.execute("SELECT count(*) FROM widgets").fetchone()
+        assert count == (2,)
