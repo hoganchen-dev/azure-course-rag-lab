@@ -106,10 +106,10 @@ CREATE TABLE IF NOT EXISTS schema_migrations(
 def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
     """Apply pending SQL migrations in one transaction per file.
 
-    Discovers and validates migration files before connecting. Files must not
-    contain BEGIN/COMMIT statements, and execution is forward-only (skipping
-    already-applied versions is not implemented yet). Returns the list of
-    applied migration versions.
+    Discovers and validates migration files before connecting. Already-applied
+    versions (recorded in schema_migrations) are skipped, so a second run is a
+    no-op. Files must not contain BEGIN/COMMIT statements, and execution is
+    forward-only. Returns the list of versions applied during this call.
     """
     migrations = discover_migrations(directory)
     # Read and normalize all file bytes up front so invalid/unreadable files fail
@@ -121,7 +121,14 @@ def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
     with connect(settings, autocommit=True) as conn:
         # step 14: take the advisory lock here, before the bootstrap.
         conn.execute(SCHEMA_MIGRATIONS_DDL)
+        applied: dict[int, str] = {
+            version: checksum
+            for version, checksum in conn.execute("SELECT version, checksum FROM schema_migrations")
+        }
         for migration, content in payloads:
+            if migration.version in applied:
+                # Step 11: verify checksum matches applied[migration.version].
+                continue
             with conn.transaction():
                 start = time.perf_counter()
                 conn.execute(content)

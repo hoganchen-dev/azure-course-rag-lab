@@ -49,3 +49,37 @@ def test_applies_one_file_and_records_it(
         assert row is not None
         assert row[:3] == (1, "create_widgets", migration_checksum(content))
         assert row[3] >= 0
+
+
+@pytest.mark.db
+def test_a_second_run_is_a_no_op(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify re-running apply_migrations on an up-to-date DB applies nothing."""
+    content = b"CREATE TABLE widgets (id integer);\n"
+    (tmp_path / "0001_create_widgets.sql").write_bytes(content)
+
+    assert apply_migrations(empty_db, tmp_path) == [1]
+    assert apply_migrations(empty_db, tmp_path) == []
+
+    with connect(empty_db) as conn:
+        count = conn.execute("SELECT count(*) FROM schema_migrations").fetchone()
+        assert count == (1,)
+
+
+@pytest.mark.db
+def test_a_file_added_later_is_applied_on_the_next_run(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify only newly added migrations are applied on subsequent runs."""
+    (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\n")
+    assert apply_migrations(empty_db, tmp_path) == [1]
+
+    (tmp_path / "0002_create_gadgets.sql").write_bytes(b"CREATE TABLE gadgets (id integer);\n")
+    assert apply_migrations(empty_db, tmp_path) == [2]
+
+    with connect(empty_db) as conn:
+        versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+        assert versions == [(1,), (2,)]
