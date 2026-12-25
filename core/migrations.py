@@ -6,6 +6,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psycopg
+
 from core.db import connect
 from core.settings import DatabaseSettings
 
@@ -20,6 +22,10 @@ class InvalidMigrationName(MigrationFileError):
 
 class DuplicateMigrationVersion(MigrationFileError):
     """Raised when two migration files share a version."""
+
+
+class MigrationExecutionError(Exception):
+    """A migration file failed; it was rolled back."""
 
 
 @dataclass(frozen=True)
@@ -129,20 +135,23 @@ def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
             if migration.version in applied:
                 # Step 11: verify checksum matches applied[migration.version].
                 continue
-            with conn.transaction():
-                start = time.perf_counter()
-                conn.execute(content)
-                duration_ms = round((time.perf_counter() - start) * 1000)
-                conn.execute(
-                    "INSERT INTO schema_migrations (version, name, checksum, duration_ms) "
-                    "VALUES (%s, %s, %s, %s)",
-                    (
-                        migration.version,
-                        migration.name,
-                        migration_checksum(content),
-                        duration_ms,
-                    ),
-                )
+            try:
+                with conn.transaction():
+                    start = time.perf_counter()
+                    conn.execute(content)
+                    duration_ms = round((time.perf_counter() - start) * 1000)
+                    conn.execute(
+                        "INSERT INTO schema_migrations (version, name, checksum, duration_ms) "
+                        "VALUES (%s, %s, %s, %s)",
+                        (
+                            migration.version,
+                            migration.name,
+                            migration_checksum(content),
+                            duration_ms,
+                        ),
+                    )
+            except psycopg.Error as exc:
+                raise MigrationExecutionError(f"{migration.filename} failed: {exc}") from exc
             applied_now.append(migration.version)
 
     return applied_now

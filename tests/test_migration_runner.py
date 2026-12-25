@@ -2,10 +2,11 @@
 
 from pathlib import Path
 
+import psycopg
 import pytest
 
 from core.db import connect
-from core.migrations import apply_migrations, migration_checksum
+from core.migrations import MigrationExecutionError, apply_migrations, migration_checksum
 from core.settings import DatabaseSettings
 
 
@@ -102,3 +103,53 @@ def test_a_multi_statement_file_runs_in_one_call(
     with connect(empty_db) as conn:
         count = conn.execute("SELECT count(*) FROM widgets").fetchone()
         assert count == (2,)
+
+
+@pytest.mark.db
+def test_a_failing_file_is_rolled_back_and_stops_the_run(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify a failed migration rolls back its DDL, keeps prior files, and halts."""
+    (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\n")
+    (tmp_path / "0002_create_gadgets.sql").write_bytes(
+        b"CREATE TABLE gadgets (id integer);\nSELECT * FROM no_such_table;\n"
+    )
+    (tmp_path / "0003_create_sprockets.sql").write_bytes(b"CREATE TABLE sprockets (id integer);\n")
+
+    with pytest.raises(
+        MigrationExecutionError,
+        match=r"0002_create_gadgets\.sql",
+    ) as exc_info:
+        apply_migrations(empty_db, tmp_path)
+
+    assert isinstance(exc_info.value.__cause__, psycopg.errors.UndefinedTable)
+
+    with connect(empty_db) as conn:
+        versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+        assert versions == [(1,)]
+
+        assert conn.execute("SELECT to_regclass('public.widgets')").fetchone() == ("widgets",)
+        assert conn.execute("SELECT to_regclass('public.gadgets')").fetchone() == (None,)
+        assert conn.execute("SELECT to_regclass('public.sprockets')").fetchone() == (None,)
+
+
+@pytest.mark.db
+def test_the_file_and_its_record_commit_together(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify DDL and the schema_migrations insert roll back together on failure."""
+    (tmp_path / "0001_sneaky.sql").write_bytes(
+        b"INSERT INTO schema_migrations (version, name, checksum, duration_ms) "
+        b"VALUES (1, 'x', 'y', 0);\n"
+        b"CREATE TABLE widgets (id integer);\n"
+    )
+
+    with pytest.raises(MigrationExecutionError, match=r"0001_sneaky\.sql"):
+        apply_migrations(empty_db, tmp_path)
+
+    with connect(empty_db) as conn:
+        assert conn.execute("SELECT to_regclass('public.widgets')").fetchone() == (None,)
+        count = conn.execute("SELECT count(*) FROM schema_migrations").fetchone()
+        assert count == (0,)
