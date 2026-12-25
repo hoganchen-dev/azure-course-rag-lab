@@ -2,8 +2,12 @@
 
 import hashlib
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from core.db import connect
+from core.settings import DatabaseSettings
 
 
 class MigrationFileError(Exception):
@@ -20,10 +24,15 @@ class DuplicateMigrationVersion(MigrationFileError):
 
 @dataclass(frozen=True)
 class MigrationFile:
-    """Parsed representation of a SQL migration filename."""
+    """Immutable representation of a parsed SQL migration file."""
 
     version: int
     name: str
+
+    @property
+    def filename(self) -> str:
+        """Return the canonical migration filename for this version and name."""
+        return f"{self.version:04d}_{self.name}.sql"
 
 
 MIGRATION_FILENAME_PATTERN = re.compile(r"(\d{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sql")
@@ -81,3 +90,52 @@ def migration_checksum(content: bytes) -> str:
     """Return the lowercase SHA-256 hex digest of content after CRLF -> LF."""
     normalized = normalize_migration_bytes(content)
     return hashlib.sha256(normalized).hexdigest()
+
+
+SCHEMA_MIGRATIONS_DDL = """
+CREATE TABLE IF NOT EXISTS schema_migrations(
+    version integer PRIMARY KEY,
+    name text NOT NULL,
+    checksum text NOT NULL,
+    applied_at timestamptz NOT NULL DEFAULT now(),
+    duration_ms integer NOT NULL
+)
+"""
+
+
+def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
+    """Apply pending SQL migrations in one transaction per file.
+
+    Discovers and validates migration files before connecting. Files must not
+    contain BEGIN/COMMIT statements, and execution is forward-only (skipping
+    already-applied versions is not implemented yet). Returns the list of
+    applied migration versions.
+    """
+    migrations = discover_migrations(directory)
+    # Read and normalize all file bytes up front so invalid/unreadable files fail
+    # before opening a database connection.
+    payloads: list[tuple[MigrationFile, bytes]] = [
+        (m, normalize_migration_bytes((directory / m.filename).read_bytes())) for m in migrations
+    ]
+    applied_now: list[int] = []
+    with connect(settings, autocommit=True) as conn:
+        # step 14: take the advisory lock here, before the bootstrap.
+        conn.execute(SCHEMA_MIGRATIONS_DDL)
+        for migration, content in payloads:
+            with conn.transaction():
+                start = time.perf_counter()
+                conn.execute(content)
+                duration_ms = round((time.perf_counter() - start) * 1000)
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, name, checksum, duration_ms) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (
+                        migration.version,
+                        migration.name,
+                        migration_checksum(content),
+                        duration_ms,
+                    ),
+                )
+            applied_now.append(migration.version)
+
+    return applied_now
