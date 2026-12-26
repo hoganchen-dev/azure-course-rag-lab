@@ -28,6 +28,10 @@ class MigrationExecutionError(Exception):
     """A migration file failed; it was rolled back."""
 
 
+class ChecksumMismatch(MigrationFileError):
+    """An applied migration file was changed."""
+
+
 @dataclass(frozen=True)
 class MigrationFile:
     """Immutable representation of a parsed SQL migration file."""
@@ -109,6 +113,24 @@ CREATE TABLE IF NOT EXISTS schema_migrations(
 """
 
 
+def verify_history(
+    files: list[tuple[MigrationFile, str]],
+    applied: dict[int, str],
+) -> None:
+    """Raise if files on disk disagree with schema_migrations.
+
+    Steps 12-13 will extend this check with missing-file and out-of-order checks.
+    """
+    for migration, checksum in files:
+        recorded = applied.get(migration.version)
+        if recorded is not None and recorded != checksum:
+            raise ChecksumMismatch(
+                f"{migration.filename} was changed after it was applied "
+                f"(recorded {recorded[:12]}, now {checksum[:12]}); "
+                "add a new migration instead"
+            )
+
+
 def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
     """Apply pending SQL migrations in one transaction per file.
 
@@ -118,11 +140,15 @@ def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
     forward-only. Returns the list of versions applied during this call.
     """
     migrations = discover_migrations(directory)
-    # Read and normalize all file bytes up front so invalid/unreadable files fail
-    # before opening a database connection.
-    payloads: list[tuple[MigrationFile, bytes]] = [
-        (m, normalize_migration_bytes((directory / m.filename).read_bytes())) for m in migrations
-    ]
+    # Read, normalize, and checksum all files up front so bad files fail
+    # before connecting and applied checksums are computed once.
+    payloads: list[tuple[MigrationFile, bytes, str]] = []
+
+    for migration in migrations:
+        content = normalize_migration_bytes((directory / migration.filename).read_bytes())
+        checksum = migration_checksum(content)
+        payloads.append((migration, content, checksum))
+
     applied_now: list[int] = []
     with connect(settings, autocommit=True) as conn:
         # step 14: take the advisory lock here, before the bootstrap.
@@ -131,9 +157,12 @@ def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
             version: checksum
             for version, checksum in conn.execute("SELECT version, checksum FROM schema_migrations")
         }
-        for migration, content in payloads:
+        verify_history(
+            [(migration, checksum) for migration, _, checksum in payloads],
+            applied,
+        )
+        for migration, content, checksum in payloads:
             if migration.version in applied:
-                # Step 11: verify checksum matches applied[migration.version].
                 continue
             try:
                 with conn.transaction():
@@ -146,7 +175,7 @@ def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
                         (
                             migration.version,
                             migration.name,
-                            migration_checksum(content),
+                            checksum,
                             duration_ms,
                         ),
                     )

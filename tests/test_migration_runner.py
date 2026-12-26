@@ -6,7 +6,12 @@ import psycopg
 import pytest
 
 from core.db import connect
-from core.migrations import MigrationExecutionError, apply_migrations, migration_checksum
+from core.migrations import (
+    ChecksumMismatch,
+    MigrationExecutionError,
+    apply_migrations,
+    migration_checksum,
+)
 from core.settings import DatabaseSettings
 
 
@@ -153,3 +158,38 @@ def test_the_file_and_its_record_commit_together(
         assert conn.execute("SELECT to_regclass('public.widgets')").fetchone() == (None,)
         count = conn.execute("SELECT count(*) FROM schema_migrations").fetchone()
         assert count == (0,)
+
+
+@pytest.mark.db
+def test_an_edited_applied_file_is_rejected_and_nothing_new_is_applied(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify editing an applied migration blocks the run before new files apply."""
+    (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\n")
+    assert apply_migrations(empty_db, tmp_path) == [1]
+
+    (tmp_path / "0001_create_widgets.sql").write_bytes(
+        b"CREATE TABLE widgets (id integer, label text);\n"
+    )
+    (tmp_path / "0002_create_gadgets.sql").write_bytes(b"CREATE TABLE gadgets (id integer);\n")
+
+    with pytest.raises(ChecksumMismatch, match=r"0001_create_widgets\.sql"):
+        apply_migrations(empty_db, tmp_path)
+    with connect(empty_db) as conn:
+        versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+        assert versions == [(1,)]
+        assert conn.execute("SELECT to_regclass('public.gadgets')").fetchone() == (None,)
+
+
+@pytest.mark.db
+def test_a_crlf_checkout_is_not_an_edit(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify CRLF line endings on an already-applied file do not trigger drift."""
+    (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\n")
+    assert apply_migrations(empty_db, tmp_path) == [1]
+
+    (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\r\n")
+    assert apply_migrations(empty_db, tmp_path) == []
