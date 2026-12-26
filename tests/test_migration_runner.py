@@ -10,6 +10,7 @@ from core.migrations import (
     ChecksumMismatch,
     MigrationExecutionError,
     MissingMigrationFile,
+    OutOfOrderMigration,
     apply_migrations,
     migration_checksum,
 )
@@ -217,3 +218,23 @@ def test_a_deleted_applied_file_is_rejected_and_nothing_new_is_applied(
         versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
         assert versions == [(1,), (2,)]
         assert conn.execute("SELECT to_regclass('public.sprockets')").fetchone() == (None,)
+
+
+@pytest.mark.db
+def test_a_late_arriving_older_migration_is_rejected(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify adding a back-dated migration after newer ones are applied is rejected."""
+    (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\n")
+    (tmp_path / "0003_create_sprockets.sql").write_bytes(b"CREATE TABLE sprockets (id integer);\n")
+    assert apply_migrations(empty_db, tmp_path) == [1, 3]
+
+    (tmp_path / "0002_create_gadgets.sql").write_bytes(b"CREATE TABLE gadgets (id integer);\n")
+    with pytest.raises(OutOfOrderMigration, match=r"0002"):
+        apply_migrations(empty_db, tmp_path)
+
+    with connect(empty_db) as conn:
+        versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+        assert versions == [(1,), (3,)]
+        assert conn.execute("SELECT to_regclass('public.gadgets')").fetchone() == (None,)

@@ -36,6 +36,10 @@ class MissingMigrationFile(MigrationFileError):
     """An applied migration has no file on disk."""
 
 
+class OutOfOrderMigration(MigrationFileError):
+    """A pending migration is older than the newest applied one."""
+
+
 @dataclass(frozen=True)
 class MigrationFile:
     """Immutable representation of a parsed SQL migration file."""
@@ -123,8 +127,7 @@ def verify_history(
 ) -> None:
     """Raise if files on disk disagree with schema_migrations.
 
-    Checks for missing applied files first, then checksum drift. Step 13 will
-    add out-of-order checks here.
+    Checks for missing applied files, checksum drift and out-of-order pending files.
     """
     on_disk = {migration.version for migration, _ in files}
     missing = sorted(set(applied) - on_disk)
@@ -143,6 +146,23 @@ def verify_history(
                 f"(recorded {recorded[:12]}, now {checksum[:12]}); "
                 "add a new migration instead"
             )
+
+    if not applied:
+        return
+
+    latest = max(applied)
+    late = [
+        migration
+        for migration, _ in files
+        if migration.version not in applied and migration.version < latest
+    ]
+    if late:
+        names = ", ".join(migration.filename for migration in late)
+        raise OutOfOrderMigration(
+            f"Pending migration(s) {names} are older than"
+            f" the newest applied migration ({latest:04d}); "
+            f"renumber to {latest + 1:04d} or higher"
+        )
 
 
 def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
