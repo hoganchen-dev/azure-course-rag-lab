@@ -9,6 +9,7 @@ from core.db import connect
 from core.migrations import (
     ChecksumMismatch,
     MigrationExecutionError,
+    MissingMigrationFile,
     apply_migrations,
     migration_checksum,
 )
@@ -193,3 +194,26 @@ def test_a_crlf_checkout_is_not_an_edit(
 
     (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\r\n")
     assert apply_migrations(empty_db, tmp_path) == []
+
+
+@pytest.mark.db
+def test_a_deleted_applied_file_is_rejected_and_nothing_new_is_applied(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify deleting an applied file blocks the run before new files apply."""
+    m1_path = tmp_path / "0001_create_widgets.sql"
+    m1_path.write_bytes(b"CREATE TABLE widgets (id integer);\n")
+    (tmp_path / "0002_create_gadgets.sql").write_bytes(b"CREATE TABLE gadgets (id integer);\n")
+    assert apply_migrations(empty_db, tmp_path) == [1, 2]
+
+    m1_path.unlink()
+    (tmp_path / "0003_create_sprockets.sql").write_bytes(b"CREATE TABLE sprockets (id integer);\n")
+
+    with pytest.raises(MissingMigrationFile, match=r"0001"):
+        apply_migrations(empty_db, tmp_path)
+
+    with connect(empty_db) as conn:
+        versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
+        assert versions == [(1,), (2,)]
+        assert conn.execute("SELECT to_regclass('public.sprockets')").fetchone() == (None,)

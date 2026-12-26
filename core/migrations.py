@@ -32,6 +32,10 @@ class ChecksumMismatch(MigrationFileError):
     """An applied migration file was changed."""
 
 
+class MissingMigrationFile(MigrationFileError):
+    """An applied migration has no file on disk."""
+
+
 @dataclass(frozen=True)
 class MigrationFile:
     """Immutable representation of a parsed SQL migration file."""
@@ -119,8 +123,18 @@ def verify_history(
 ) -> None:
     """Raise if files on disk disagree with schema_migrations.
 
-    Steps 12-13 will extend this check with missing-file and out-of-order checks.
+    Checks for missing applied files first, then checksum drift. Step 13 will
+    add out-of-order checks here.
     """
+    on_disk = {migration.version for migration, _ in files}
+    missing = sorted(set(applied) - on_disk)
+    if missing:
+        listed = ", ".join(f"{version:04d}" for version in missing)
+        raise MissingMigrationFile(
+            f"schema_migrations records version(s) {listed} but their files are missing; "
+            "restore them (applied migrations are never deleted)"
+        )
+
     for migration, checksum in files:
         recorded = applied.get(migration.version)
         if recorded is not None and recorded != checksum:
