@@ -2,8 +2,14 @@
 
 import hashlib
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
+
+import psycopg
+
+from core.db import connect
+from core.settings import DatabaseSettings
 
 
 class MigrationFileError(Exception):
@@ -18,12 +24,25 @@ class DuplicateMigrationVersion(MigrationFileError):
     """Raised when two migration files share a version."""
 
 
+class MigrationExecutionError(Exception):
+    """A migration file failed; it was rolled back."""
+
+
+class ChecksumMismatch(MigrationFileError):
+    """An applied migration file was changed."""
+
+
 @dataclass(frozen=True)
 class MigrationFile:
-    """Parsed representation of a SQL migration filename."""
+    """Immutable representation of a parsed SQL migration file."""
 
     version: int
     name: str
+
+    @property
+    def filename(self) -> str:
+        """Return the canonical migration filename for this version and name."""
+        return f"{self.version:04d}_{self.name}.sql"
 
 
 MIGRATION_FILENAME_PATTERN = re.compile(r"(\d{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sql")
@@ -81,3 +100,87 @@ def migration_checksum(content: bytes) -> str:
     """Return the lowercase SHA-256 hex digest of content after CRLF -> LF."""
     normalized = normalize_migration_bytes(content)
     return hashlib.sha256(normalized).hexdigest()
+
+
+SCHEMA_MIGRATIONS_DDL = """
+CREATE TABLE IF NOT EXISTS schema_migrations(
+    version integer PRIMARY KEY,
+    name text NOT NULL,
+    checksum text NOT NULL,
+    applied_at timestamptz NOT NULL DEFAULT now(),
+    duration_ms integer NOT NULL
+)
+"""
+
+
+def verify_history(
+    files: list[tuple[MigrationFile, str]],
+    applied: dict[int, str],
+) -> None:
+    """Raise if files on disk disagree with schema_migrations.
+
+    Steps 12-13 will extend this check with missing-file and out-of-order checks.
+    """
+    for migration, checksum in files:
+        recorded = applied.get(migration.version)
+        if recorded is not None and recorded != checksum:
+            raise ChecksumMismatch(
+                f"{migration.filename} was changed after it was applied "
+                f"(recorded {recorded[:12]}, now {checksum[:12]}); "
+                "add a new migration instead"
+            )
+
+
+def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
+    """Apply pending SQL migrations in one transaction per file.
+
+    Discovers and validates migration files before connecting. Already-applied
+    versions (recorded in schema_migrations) are skipped, so a second run is a
+    no-op. Files must not contain BEGIN/COMMIT statements, and execution is
+    forward-only. Returns the list of versions applied during this call.
+    """
+    migrations = discover_migrations(directory)
+    # Read, normalize, and checksum all files up front so bad files fail
+    # before connecting and applied checksums are computed once.
+    payloads: list[tuple[MigrationFile, bytes, str]] = []
+
+    for migration in migrations:
+        content = normalize_migration_bytes((directory / migration.filename).read_bytes())
+        checksum = migration_checksum(content)
+        payloads.append((migration, content, checksum))
+
+    applied_now: list[int] = []
+    with connect(settings, autocommit=True) as conn:
+        # step 14: take the advisory lock here, before the bootstrap.
+        conn.execute(SCHEMA_MIGRATIONS_DDL)
+        applied: dict[int, str] = {
+            version: checksum
+            for version, checksum in conn.execute("SELECT version, checksum FROM schema_migrations")
+        }
+        verify_history(
+            [(migration, checksum) for migration, _, checksum in payloads],
+            applied,
+        )
+        for migration, content, checksum in payloads:
+            if migration.version in applied:
+                continue
+            try:
+                with conn.transaction():
+                    start = time.perf_counter()
+                    conn.execute(content)
+                    duration_ms = round((time.perf_counter() - start) * 1000)
+                    conn.execute(
+                        "INSERT INTO schema_migrations (version, name, checksum, duration_ms) "
+                        "VALUES (%s, %s, %s, %s)",
+                        (
+                            migration.version,
+                            migration.name,
+                            checksum,
+                            duration_ms,
+                        ),
+                    )
+            except psycopg.Error as exc:
+                raise MigrationExecutionError(f"{migration.filename} failed: {exc}") from exc
+            applied_now.append(migration.version)
+
+    return applied_now
