@@ -7,8 +7,10 @@ import pytest
 
 from core.db import connect
 from core.migrations import (
+    MIGRATION_LOCK_KEY,
     ChecksumMismatch,
     MigrationExecutionError,
+    MigrationLockHeld,
     MissingMigrationFile,
     OutOfOrderMigration,
     apply_migrations,
@@ -238,3 +240,79 @@ def test_a_late_arriving_older_migration_is_rejected(
         versions = conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()
         assert versions == [(1,), (3,)]
         assert conn.execute("SELECT to_regclass('public.gadgets')").fetchone() == (None,)
+
+
+@pytest.mark.db
+def test_a_held_lock_stops_the_run_before_anything_changes(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify a held advisory lock aborts before bootstrapping schema_migrations."""
+    (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\n")
+
+    with connect(empty_db, autocommit=True) as holder:
+        holder.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_KEY,))
+
+        with pytest.raises(MigrationLockHeld):
+            apply_migrations(empty_db, tmp_path)
+
+        schema_table = holder.execute("SELECT to_regclass('public.schema_migrations')").fetchone()
+        assert schema_table == (None,)
+
+    assert apply_migrations(empty_db, tmp_path) == [1]
+
+
+@pytest.mark.db
+def test_the_lock_is_released_after_a_successful_run(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify the session advisory lock is released when apply_migrations finishes."""
+    (tmp_path / "0001_create_widgets.sql").write_bytes(b"CREATE TABLE widgets (id integer);\n")
+    assert apply_migrations(empty_db, tmp_path) == [1]
+
+    with connect(empty_db, autocommit=True) as other:
+        acquired = other.execute(
+            "SELECT pg_try_advisory_lock(%s)",
+            (MIGRATION_LOCK_KEY,),
+        ).fetchone()
+        assert acquired == (True,)
+
+
+@pytest.mark.db
+def test_the_lock_is_released_after_a_failed_run(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify the session advisory lock is released after a migration error."""
+    (tmp_path / "0001_broken.sql").write_bytes(b"SELECT * FROM missing_table;\n")
+
+    with pytest.raises(MigrationExecutionError):
+        apply_migrations(empty_db, tmp_path)
+
+    with connect(empty_db, autocommit=True) as other:
+        acquired = other.execute(
+            "SELECT pg_try_advisory_lock(%s)",
+            (MIGRATION_LOCK_KEY,),
+        ).fetchone()
+        assert acquired == (True,)
+
+
+@pytest.mark.db
+def test_the_lock_is_held_while_migrations_run(
+    empty_db: DatabaseSettings,
+    tmp_path: Path,
+) -> None:
+    """Verify the advisory lock remains held during migration execution."""
+    (tmp_path / "0001_probe.sql").write_bytes(
+        b"CREATE TABLE lock_probe AS\n"
+        b"SELECT count(*) AS held\n"
+        b"FROM pg_locks\n"
+        b"WHERE locktype = 'advisory' AND pid = pg_backend_pid();\n"
+    )
+
+    assert apply_migrations(empty_db, tmp_path) == [1]
+
+    with connect(empty_db) as conn:
+        held = conn.execute("SELECT held FROM lock_probe").fetchone()
+        assert held == (1,)

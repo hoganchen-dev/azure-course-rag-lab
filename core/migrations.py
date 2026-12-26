@@ -5,6 +5,7 @@ import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 import psycopg
 
@@ -40,6 +41,10 @@ class OutOfOrderMigration(MigrationFileError):
     """A pending migration is older than the newest applied one."""
 
 
+class MigrationLockHeld(Exception):
+    """Another runner holds the migration lock."""
+
+
 @dataclass(frozen=True)
 class MigrationFile:
     """Immutable representation of a parsed SQL migration file."""
@@ -54,6 +59,10 @@ class MigrationFile:
 
 
 MIGRATION_FILENAME_PATTERN = re.compile(r"(\d{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sql")
+
+
+# PostgreSQL advisory lock key; any fixed int64, shared across every runner.
+MIGRATION_LOCK_KEY: Final[int] = 726_384_001
 
 
 def parse_migration_filename(filename: str) -> MigrationFile:
@@ -185,7 +194,15 @@ def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
 
     applied_now: list[int] = []
     with connect(settings, autocommit=True) as conn:
-        # step 14: take the advisory lock here, before the bootstrap.
+        lock_row = conn.execute(
+            "SELECT pg_try_advisory_lock(%s)",
+            (MIGRATION_LOCK_KEY,),
+        ).fetchone()
+        if lock_row is None or not lock_row[0]:
+            raise MigrationLockHeld(
+                "another migration run holds the lock; try again when it finishes"
+            )
+        # Session-level lock: released automatically when this connection closes.
         conn.execute(SCHEMA_MIGRATIONS_DDL)
         applied: dict[int, str] = {
             version: checksum
