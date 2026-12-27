@@ -1,16 +1,19 @@
-"""Parse, validate, discover and checksum SQL migration files."""
+"""Parse, validate, discover and checksum SQL migration files, and handle CLI."""
 
+import argparse
 import hashlib
 import re
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 import psycopg
+from pydantic import ValidationError
 
 from core.db import connect
-from core.settings import DatabaseSettings
+from core.settings import REPO_ROOT, DatabaseSettings
 
 
 class MigrationFileError(Exception):
@@ -63,6 +66,9 @@ MIGRATION_FILENAME_PATTERN = re.compile(r"(\d{4})_([a-z0-9]+(?:_[a-z0-9]+)*)\.sq
 
 # PostgreSQL advisory lock key; any fixed int64, shared across every runner.
 MIGRATION_LOCK_KEY: Final[int] = 726_384_001
+
+
+DEFAULT_MIGRATIONS_DIR: Final[Path] = REPO_ROOT / "db" / "migrations"
 
 
 def parse_migration_filename(filename: str) -> MigrationFile:
@@ -235,3 +241,54 @@ def apply_migrations(settings: DatabaseSettings, directory: Path) -> list[int]:
             applied_now.append(migration.version)
 
     return applied_now
+
+
+def _print_error(exc: BaseException) -> None:
+    """Write a single-line CLI error without exposing secrets or settings."""
+    print(f"error: {exc}", file=sys.stderr)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run pending SQL migrations via the CLI.
+
+    Exit codes:
+        0: Applied migrations or no pending work.
+        1: A migration failed and was rolled back (MigrationExecutionError).
+        2: Files or history are inconsistent (MigrationFileError, OSError).
+        3: Environment issue/config failure (MigrationLockHeld, ValidationError, psycopg.Error).
+    """
+    parser = argparse.ArgumentParser(
+        prog="python -m core.migrations",
+        description="Apply pending PostgreSQL SQL migrations.",
+    )
+    parser.add_argument(
+        "--migrations-dir",
+        type=Path,
+        default=DEFAULT_MIGRATIONS_DIR,
+        help="Directory containing versioned .sql migration files.",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        settings = DatabaseSettings()
+        applied = apply_migrations(settings, args.migrations_dir)
+    except MigrationExecutionError as exc:
+        _print_error(exc)
+        return 1
+    except (MigrationFileError, OSError) as exc:
+        _print_error(exc)
+        return 2
+    except (MigrationLockHeld, ValidationError, psycopg.Error) as exc:
+        _print_error(exc)
+        return 3
+
+    if applied:
+        formatted = ", ".join(f"{version:04d}" for version in applied)
+        print(f"applied {formatted}")
+    else:
+        print("no pending migrations")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
