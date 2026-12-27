@@ -2,14 +2,16 @@
 # Started by the dev container (.devcontainer/), which adds the `dev` service.
 # No host ports are published: services are reached by name on the Compose
 # network (db:5432, azurite:10000). Schema comes from db/ migrations (M1).
+# CI adds .github/compose.ci.yml, which publishes db on 127.0.0.1:5432 in CI only.
 name: course-rag-lab
 
 services:
   db:
     # Pinned: pgvector defaults change between versions (hnsw.iterative_scan was `off` in 0.8,
     # `strict_order` in 1.0.0; ADR 0004). The tag is for people; Docker uses the digest.
-    # Upgrading is its own PR. This is the single definition of the database image: CI should
-    # start it with `docker compose up -d --wait db` rather than a `services:` block.
+    # Upgrading is its own PR. This is the single definition of the database image: CI starts
+    # it with `docker compose ... up -d --wait db` (plus .github/compose.ci.yml), not a
+    # `services:` block.
     image: pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}

@@ -10,8 +10,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-class Settings(BaseSettings):
-    """Application settings loaded from environment variables and optional .env."""
+class DatabaseSettings(BaseSettings):
+    """PostgreSQL connection settings only."""
 
     model_config = SettingsConfigDict(
         env_file=REPO_ROOT / ".env",
@@ -21,19 +21,23 @@ class Settings(BaseSettings):
         env_ignore_empty=True,
     )
 
-    # Models
-    llm_provider: Literal["openai", "azure"]
-    openai_api_key: SecretStr
-    openai_chat_model: str
-    openai_embedding_model: str = "text-embedding-3-small"
-    embedding_dimensions: int = Field(default=1536, gt=0)
-
     # PostgreSQL
     postgres_host: str
     postgres_port: int = Field(default=5432, ge=1, le=65535)
     postgres_db: str
     postgres_user: str
     postgres_password: SecretStr
+
+
+class Settings(DatabaseSettings):
+    """Application settings loaded from environment variables and optional .env."""
+
+    # Models
+    llm_provider: Literal["openai", "azure"]
+    openai_api_key: SecretStr
+    openai_chat_model: str
+    openai_embedding_model: str = "text-embedding-3-small"
+    embedding_dimensions: int = Field(default=1536, gt=0)
 
 
 @lru_cache(maxsize=1)

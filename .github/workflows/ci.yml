@@ -17,6 +17,13 @@ jobs:
     name: ruff, mypy, pytest
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Throwaway database for the `db` tests; it lives only for this job. The password is
+    # generated in a step below, so no password is ever written in the repo.
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: course_rag_ci
+      POSTGRES_USER: course_rag_ci
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,8 +49,26 @@ jobs:
       - name: Mypy (strict)
         run: uv run --locked mypy
 
+      - name: Generate a throwaway database password
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
+
+      # Same pinned image and healthcheck as the dev container (docker-compose.yml). The overlay
+      # only publishes 127.0.0.1:5432 so pytest on the runner can reach it.
+      - name: Start PostgreSQL
+        run: >
+          docker compose -f docker-compose.yml -f .github/compose.ci.yml
+          up -d --wait --wait-timeout 120 db
+
+      # db tests fail, never skip, when the database is unreachable (pyproject.toml markers).
       - name: Pytest
         run: uv run --locked pytest
+
+      - name: PostgreSQL logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml -f .github/compose.ci.yml logs db
 
       # Builds the hooks and tries to commit a fake token in a throwaway repo. This tests the
       # hook and its config; a developer's own git setup is checked on container attach.

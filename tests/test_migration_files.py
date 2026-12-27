@@ -83,3 +83,9 @@ def test_rejects_a_bad_name_in_the_folder(tmp_path: Path) -> None:
 
     with pytest.raises(InvalidMigrationName):
         discover_migrations(tmp_path)
+
+
+def test_filename_round_trips_through_the_parser() -> None:
+    """Verify MigrationFile.filename reconstructs the original parsed filename."""
+    original = "0001_enable_vector.sql"
+    assert parse_migration_filename(original).filename == original

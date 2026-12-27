@@ -6,7 +6,7 @@ from collections.abc import Callable
 import pytest
 from pydantic import ValidationError
 
-from core.settings import Settings
+from core.settings import DatabaseSettings, Settings
 
 REQUIRED_ENV = {
     "LLM_PROVIDER": "openai",
@@ -137,3 +137,21 @@ def test_model_dump_json_valid_json(fake_env: dict[str, str]) -> None:
     payload = json.loads(settings.model_dump_json())
 
     assert payload["postgres_port"] == 5432
+
+
+def test_database_settings_loads_without_openai_variables(
+    monkeypatch: pytest.MonkeyPatch, fake_env: dict[str, str]
+) -> None:
+    """Verify DatabaseSettings loads Postgres config without OpenAI variables."""
+    for key in ("LLM_PROVIDER", "OPENAI_API_KEY", "OPENAI_CHAT_MODEL"):
+        monkeypatch.delenv(key, raising=False)
+        fake_env.pop(key, None)
+
+    db = DatabaseSettings(_env_file=None)
+
+    assert db.postgres_host == fake_env["POSTGRES_HOST"]
+    assert db.postgres_port == 5432
+    assert db.postgres_host == "localhost"
+    assert db.postgres_db == "rag_test"
+    assert db.postgres_user == "rag_user"
+    assert isinstance(db.postgres_port, int)

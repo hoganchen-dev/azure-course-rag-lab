@@ -52,3 +52,6 @@ plugins = ["pydantic.mypy"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = ["-ra", "--strict-markers"]
+markers = [
+    "db: needs a running PostgreSQL; fails (never skips) when the database is unreachable",
+]
