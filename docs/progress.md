@@ -2,6 +2,52 @@
 
 Newest entry first. Each entry: date, done, blocked, next.
 
+## 2026-12-27 — A2 part 2: the migration runner (PR open)
+
+**Done**
+- Part 1 merged as PR #11. Part 2, all written by Hogan test-first, reviewed by Claude:
+  - `tests/db_safety.py`: test helpers refuse any database name that doesn't end in `_test` or is
+    longer than PostgreSQL's 63-byte limit (counted in UTF-8 bytes, not characters). The `empty_db`
+    fixture creates a fresh, randomly named test database per test and always drops it.
+  - `DatabaseSettings` (PostgreSQL fields only), which `Settings` inherits, and a single
+    `core/db.py` `connect()`.
+  - `apply_migrations`: reads and checksums every file first, then connects; takes a session
+    advisory lock; creates `schema_migrations`; checks the history; applies each pending file in its
+    own transaction together with its history row.
+  - `verify_history`, a pure function, refuses to run when an applied file was edited, an applied
+    file is missing, or a pending file is older than the newest applied one. Gaps are allowed.
+  - `python -m core.migrations` with exit codes 0 (ok), 1 (migration failed), 2 (inconsistent
+    files or history: don't retry), 3 (settings, connection or lock: a retry may work).
+  - ADR 0007 records the runner's rules and the definition of the chunk offsets.
+- CI (Claude, at Hogan's request): the `checks` job starts the pinned `db` service through a compose
+  overlay publishing `127.0.0.1:5432`, with a throwaway password generated per job. Database tests
+  fail, never skip, when PostgreSQL is unreachable (`db` marker).
+- 98 tests, 23 of them against a real database. Each step was hand mutation-checked on a scratch copy.
+  This found two tests that couldn't fail, both fixed:
+  - the "missing versions are listed sorted" test used small ints, which a Python set already
+    iterates in order, so removing `sorted()` changed nothing. Versions 2 and 9 do expose it;
+  - nothing proved the lock is session-level. A probe migration that counts its own session's
+    advisory locks in `pg_locks` now fails if the runner uses `pg_try_advisory_xact_lock`.
+- Lessons:
+  - A test that has never been red proves nothing. Break the code on purpose and watch it fail.
+  - A check that depends on a missing file can't live in a loop over the files: checking history is
+    a separate phase that runs before anything is applied.
+  - `main()` builds its own settings, so CLI tests point `POSTGRES_DB` at the test database with
+    `monkeypatch.setenv`; otherwise they would migrate the dev database.
+
+**Blocked / notes**
+- Nothing blocked. A stale VS Code diagnostic (Pylance or the mypy extension) twice disagreed with
+  `make lint`. Restarting the language server fixed it. `make lint` is the source of truth.
+- A test database left by an interrupted run had to be dropped by hand. If that recurs, add a
+  cleanup command for `*_test` databases.
+
+**Next**
+- Mark the PR ready and squash-merge.
+- A2 part 3 (next PR): migrations 0001 (`CREATE EXTENSION vector`) and 0002 (course tables,
+  inventory, chunks with `COMMENT ON COLUMN` for the offsets), a session `migrated_db` fixture,
+  schema tests, `make migrate`, and the `make migrate` line in `CLAUDE.md`.
+- Then A3: the embedding adapter.
+
 ## 2026-12-23 — A2 part 1: migration files, no database (PR open)
 
 **Done**
