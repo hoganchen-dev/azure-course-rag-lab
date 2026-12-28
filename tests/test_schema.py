@@ -302,7 +302,7 @@ def test_offsets_count_code_points(
 ) -> None:
     """Verify non-BMP/accented offsets count Unicode code points, not UTF-16/UTF-8."""
     doc_id = insert_document(schema_conn)
-    text = "é😀"  # 2 code points, 3 UTF-16 code units, 5 UTF-8 bytes
+    text = "é😀"  # 2 code points, 3 UTF-16 code units, 6 UTF-8 bytes
     insert_chunk(
         schema_conn,
         doc_id,
