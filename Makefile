@@ -5,13 +5,14 @@
 # itself, so there are no up/down targets.
 UV_RUN ?= uv run --locked
 
-.PHONY: help install lint format test check-secrets-hook
+.PHONY: help install lint format test migrate check-secrets-hook
 
 help:
 	@echo "install  Sync the venv from uv.lock and install the pre-commit hook (postCreateCommand does this)"
 	@echo "lint     ruff check, ruff format --check, mypy"
 	@echo "format   Apply ruff fixes and formatting"
 	@echo "test     Run pytest"
+	@echo "migrate  Apply pending SQL migrations in db/migrations to the dev database (ADR 0007)"
 	@echo "check-secrets-hook  Prove that the gitleaks pre-commit hook rejects a secret"
 
 install:
@@ -29,6 +30,9 @@ format:
 
 test:
 	$(UV_RUN) pytest
+
+migrate:
+	$(UV_RUN) python -m core.migrations
 
 check-secrets-hook:
 	$(UV_RUN) python scripts/check_secrets_hook.py
