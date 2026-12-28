@@ -2,6 +2,51 @@
 
 Newest entry first. Each entry: date, done, blocked, next.
 
+## 2026-12-28 — A2 part 3: the first schema (PR open)
+
+**Done**
+- Part 2 merged as PR #12.
+- `0001_enable_vector.sql`: `CREATE EXTENSION IF NOT EXISTS vector`.
+- `0002_create_documents_and_chunks.sql`, the minimal schema for Slice A:
+  - `documents`, the inventory from `CLAUDE.md`: an identity `id`, a unique `source_item_id`
+    (Graph item ID later, `local:<path>` in M1), `status` as text with a CHECK (not an enum, so it
+    can change in a plain migration), hashes, `last_error` and timestamps.
+  - `chunks`: content, half-open code-point offsets with `COMMENT ON COLUMN` (ADR 0007),
+    `vector(1536)` with provenance (ADR 0004), and a cosine HNSW index.
+    `UNIQUE (document_id, chunk_index)` enforces "retries never duplicate chunks" and also serves
+    lookups by document, so no separate foreign-key index.
+  - Every constraint is named, including a length check (`end_char - start_char =
+    char_length(content)`) and `embedding_dimensions = vector_dims(embedding)`.
+  - Course tables wait for B4 (fixtures and seed) as migration 0003.
+- Tests: a session `migrated_db` fixture applies the real `db/migrations/` once per run;
+  `schema_conn` gives each test a transaction that is always rolled back. 18 schema tests check
+  structure and every data rule, by constraint name. Each rule was removed once on a scratch copy
+  to confirm a test fails (11 of 11). 116 tests in total, 41 against a real database.
+- `make migrate` runs the CLI against the dev database. First real run: `applied 0001, 0002`, then
+  `no pending migrations`; the recorded checksums match the files.
+- Who wrote what: Hogan wrote the fixtures, tests and 0001. The first draft of 0002 was
+  AI-assisted; Claude applied the review fixes to it and wrote the `make migrate` target, both at
+  Hogan's request. Hogan went through the design questions (identity keys, cascade, the unique
+  chunk key, why `<=>` must match the index, code points vs UTF-16 vs bytes) before 0002 became
+  final.
+- Lessons:
+  - A test-data helper that accepts `**overrides` must reject unknown keys, or a typo silently
+    tests the default.
+  - Assert which constraint fired (`diag.constraint_name`), not just that one did.
+  - A psycopg connection's `with` block commits on exit; a shared-database fixture must roll back
+    explicitly.
+
+**Blocked / notes**
+- The dev database already held a test migration (`create_widgets`, applied 2026-12-27) and a
+  `widgets` table, most likely from an early CLI test that ran before the `cli_db` fixture existed.
+  The runner correctly refused `make migrate` (checksum mismatch). Cleaned up with Hogan's OK:
+  dropped both tables, and a leftover `_test` database. Current tests can't reach `course_rag`.
+- An edit to a test was lost once before saving; check the test count after adding a test.
+
+**Next**
+- Mark the PR ready and squash-merge. A2 is then complete.
+- A3: the embedding adapter (protocol, deterministic fake, OpenAI implementation).
+
 ## 2026-12-27 — A2 part 2: the migration runner (PR open)
 
 **Done**
