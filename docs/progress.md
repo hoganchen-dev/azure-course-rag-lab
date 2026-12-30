@@ -2,6 +2,50 @@
 
 Newest entry first. Each entry: date, done, blocked, next.
 
+## 2026-12-30 — A3: the embedding adapter (PR open)
+
+**Done**
+- A2 part 3 merged as PR #13. A2 is complete.
+- `core/embeddings.py`:
+  - the `Embedder` protocol (`info`, `embed(texts)`), batch-first, with a query as a list of one
+  - `EmbeddingInfo` (provider, model, dimensions): the provenance ADR 0004 stores with each chunk
+  - `EmbeddingError` and a shared empty-text check
+  - `FakeEmbedder`: deterministic unit vectors seeded from sha256(text). It records its calls in a
+    public `calls`, so B1 can prove an unchanged file is not re-embedded.
+- `core/adapters/openai_embeddings.py`:
+  - `OpenAIEmbedder`: batches of 100, an explicit `dimensions`, order restored by `index`, and
+    checks on the vector count and length
+  - SDK errors become `EmbeddingError` with the type name and HTTP status only. Never `str(exc)`,
+    because OpenAI's 401 message echoes part of the key.
+  - `build_embedder(settings)`: `timeout=30s`, `max_retries=2`. Azure is refused until M4.
+- Dependencies: `openai` (runtime) and `httpx2` (dev).
+- Tests: 27 new, 143 in total. The OpenAI tests drive the real SDK through `httpx2.MockTransport`,
+  with no network and no key. 13 mutations were tried on a scratch copy, and each one fails at
+  least one test.
+- Who wrote what: Hogan wrote all the code and tests. Claude reviewed them, added the two
+  dependencies and made the commits, at Hogan's request.
+- Lessons:
+  - The openai 3.x SDK sends its requests through `httpx2`, not `httpx`. Lab 01's `import httpx2`
+    was correct, not a typo; installing the package and checking showed it.
+  - `make lint` runs mypy only on `core/`, not on `tests/`. A `texts: str` hint in `core/` still
+    type-checked there (a `str` is a `Sequence[str]`), and only the editor caught it, through the
+    test file.
+  - `isinstance()` with a `@runtime_checkable` protocol only checks that the attribute names exist.
+    It doesn't check signatures.
+  - Test names had shifted by one against their bodies, which hid a check with no test. The mutation
+    run found it.
+
+**Blocked / notes**
+- Edits were unsaved at the first "check it now" again. Save all (Ctrl+K S) before a review.
+- To consider: run mypy on `tests/` in `make lint`. It already passes `--strict` on the two new
+  test files.
+
+**Next**
+- Mark the PR ready and squash-merge. A3 is then complete (3 of 12 M1 units).
+- A4: index one TXT file as a plain function, with no LangGraph yet. It reads the file, chunks it,
+  embeds the chunks, and writes the `documents` and `chunks` rows. The first real OpenAI call
+  happens here.
+
 ## 2026-12-28 — A2 part 3: the first schema (PR open)
 
 **Done**
